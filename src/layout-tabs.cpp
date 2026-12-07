@@ -253,15 +253,16 @@ void LayoutTabs::ApplyPillStyle()
 
 	if (addButton) {
 		QString add = QStringLiteral("QToolButton {"
-					     "  background: transparent; color: %1; border: 1px dashed %2;"
+					     "  background: %7; color: %1; border: 1px solid %2;"
 					     "  border-radius: 13px; padding: 0px; margin: 3px;"
 					     "  min-width: 24px; max-width: 24px; min-height: 24px; max-height: 24px;"
 					     "  font-size: 15px;"
 					     "}"
 					     "QToolButton:hover { background: %3; border: 1px solid %4; color: %5; }"
 					     "QToolButton:pressed { background: %6; }")
-				      .arg(Css(Mix(bg, fg, 0.75)), Css(Mix(bg, fg, 0.40)), Css(Mix(bg, fg, 0.12)),
-					   Css(hl.lighter(125)), Css(fg), Css(Mix(bg, fg, 0.20)));
+				      .arg(Css(Mix(bg, fg, 0.75)), Css(Mix(bg, fg, 0.17)), Css(Mix(bg, fg, 0.16)),
+					   Css(hl.lighter(125)), Css(fg), Css(Mix(bg, fg, 0.20)),
+					   Css(Mix(bg, fg, 0.09)));
 		if (add != addButton->styleSheet())
 			addButton->setStyleSheet(add);
 	}
