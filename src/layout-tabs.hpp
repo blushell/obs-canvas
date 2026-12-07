@@ -1,0 +1,108 @@
+/*
+OBS Canvas Docks
+Copyright (C) 2026
+
+Dock layout tabs for OBS Studio. The tab-bar behaviour is adapted from the
+"dock modes" of Aitum Stream Suite (https://github.com/Aitum/obs-aitum-stream-suite),
+which is licensed under the GNU GPL v2.
+
+This program is free software; you can redistribute it and/or modify
+it under the terms of the GNU General Public License as published by
+the Free Software Foundation; either version 2 of the License, or
+(at your option) any later version.
+
+This program is distributed in the hope that it will be useful,
+but WITHOUT ANY WARRANTY; without even the implied warranty of
+MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+GNU General Public License for more details.
+
+You should have received a copy of the GNU General Public License along
+with this program. If not, see <https://www.gnu.org/licenses/>
+*/
+
+#pragma once
+
+#include <QByteArray>
+#include <QHash>
+#include <QMainWindow>
+#include <QPointer>
+#include <QString>
+#include <QTabBar>
+#include <QToolBar>
+
+// How a built-in tab (Live / Build) is drawn in the tab bar.
+enum class TabDisplay : int {
+	IconAndText = 0,
+	IconOnly = 1,
+	TextOnly = 2,
+};
+
+struct LayoutTab {
+	QString id;   // stable identifier: "live", "build" or a generated id for user tabs
+	QString name; // display name for user tabs (built-in tabs use the translated name)
+	bool builtIn = false;
+	TabDisplay display = TabDisplay::IconAndText;
+	QByteArray state; // QMainWindow::saveState() of this layout, empty = not saved yet
+};
+
+// Toolbar that keeps the tab shape in sync with where the toolbar is docked.
+class LayoutToolBar : public QToolBar {
+	Q_OBJECT
+
+public:
+	LayoutToolBar(QTabBar *tabs, QWidget *parent = nullptr);
+	void UpdateTabShape();
+
+protected:
+	void resizeEvent(QResizeEvent *event) override;
+
+private:
+	QTabBar *tabs;
+};
+
+class LayoutTabs : public QObject {
+	Q_OBJECT
+
+public:
+	explicit LayoutTabs(QMainWindow *mainWindow);
+
+	// Reads the saved layouts and fills the tab bar. Call once OBS has finished loading.
+	void Load();
+	// Writes the layouts to the plugin config file.
+	void Save();
+	// Stores the main window's current dock layout into the active tab
+	// (only when auto-save is on, unless force is set).
+	void CaptureCurrent(bool force);
+	bool IsLoaded() const { return loaded; }
+
+private slots:
+	void OnCurrentChanged(int index);
+	void OnContextMenu(const QPoint &pos);
+	void AddLayout();
+
+private:
+	QMainWindow *main;
+	QTabBar *tabBar;
+	LayoutToolBar *toolBar;
+	QHash<QString, LayoutTab> tabs;
+	QString currentId;
+	bool autoSave = true;
+	bool loaded = false;
+	bool switching = false;
+
+	QString ConfigPath() const;
+	int AddTabToBar(const LayoutTab &tab, int index = -1);
+	void UpdateTabLook(int index);
+	int IndexOf(const QString &id) const;
+	QString IdAt(int index) const;
+	void SelectTab(const QString &id, bool apply);
+	void ApplyLayout(const QString &id);
+	void ApplyDefault(const QString &id);
+	void RenameTab(const QString &id);
+	void RemoveTab(const QString &id);
+	void DuplicateTab(const QString &id);
+	void ResetTab(const QString &id);
+	bool AskForName(const QString &title, QString &name, const QString &ignoreId = QString());
+	bool NameInUse(const QString &name, const QString &ignoreId) const;
+	void FixMaximizedGeometry();
+};
