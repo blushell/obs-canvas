@@ -80,8 +80,13 @@ private slots:
 	void OnContextMenu(const QPoint &pos);
 	void AddLayout();
 
+protected:
+	bool eventFilter(QObject *watched, QEvent *event) override;
+
 private:
 	QMainWindow *main;
+	QPointer<QWidget> addButton;
+	QString lastPillStyle;
 	QTabBar *tabBar;
 	LayoutToolBar *toolBar;
 	QHash<QString, LayoutTab> tabs;
@@ -105,4 +110,5 @@ private:
 	bool AskForName(const QString &title, QString &name, const QString &ignoreId = QString());
 	bool NameInUse(const QString &name, const QString &ignoreId) const;
 	void FixMaximizedGeometry();
+	void ApplyPillStyle();
 };

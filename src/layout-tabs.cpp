@@ -28,12 +28,12 @@ with this program. If not, see <https://www.gnu.org/licenses/>
 #include <util/platform.h>
 
 #include <QAction>
+#include <QApplication>
 #include <QDockWidget>
+#include <QEvent>
 #include <QInputDialog>
 #include <QMenu>
 #include <QMessageBox>
-#include <QPainter>
-#include <QPixmap>
 #include <QScreen>
 #include <QTimer>
 #include <QUuid>
@@ -44,49 +44,21 @@ with this program. If not, see <https://www.gnu.org/licenses/>
 static const char *LIVE_ID = "live";
 static const char *BUILD_ID = "build";
 
-// Pill look for the layout buttons. palette() colours come from the active OBS
-// theme, so the selected pill uses the theme's highlight colour.
-#define PILL_STYLE                                                                                 \
-	"QTabBar { background: transparent; }"                                                     \
-	"QTabBar::tab {"                                                                           \
-	"  background: palette(button); color: palette(button-text);"                              \
-	"  border: 1px solid palette(mid); border-radius: 13px;"                                   \
-	"  min-height: 24px; padding: 1px 14px; margin: 3px;"                                      \
-	"}"                                                                                        \
-	"QTabBar::tab:hover { border-color: palette(highlight); }"                                 \
-	"QTabBar::tab:selected {"                                                                  \
-	"  background: palette(highlight); color: palette(highlighted-text);"                      \
-	"  border-color: palette(highlight);"                                                      \
-	"}"                                                                                        \
-	"QTabBar::tab:west, QTabBar::tab:east { min-height: 0; min-width: 24px; padding: 14px 1px; }" \
-	"QTabBar::tear { width: 0; border: none; }"
-
-#define ADD_BUTTON_STYLE                                                             \
-	"QToolButton {"                                                              \
-	"  background: transparent; color: palette(button-text);"                    \
-	"  border: 1px dashed palette(mid); border-radius: 13px;"                    \
-	"  min-width: 26px; max-width: 26px; min-height: 26px; max-height: 26px;"    \
-	"  padding: 0; margin: 3px;"                                                 \
-	"}"                                                                          \
-	"QToolButton:hover { border-style: solid; border-color: palette(highlight); }"
-
 static inline QString T(const char *key)
 {
 	return QString::fromUtf8(obs_module_text(key));
 }
 
-// Draws an emoji into an icon so it can be used as a tab icon.
-static QIcon EmojiIcon(const QString &emoji, const QColor &color)
+// Blends two colours; t = 0 gives a, t = 1 gives b.
+static QColor Mix(const QColor &a, const QColor &b, double t)
 {
-	QPixmap pixmap(32, 32);
-	pixmap.fill(Qt::transparent);
-	QPainter painter(&pixmap);
-	QFont font = painter.font();
-	font.setPixelSize(26);
-	painter.setFont(font);
-	painter.setPen(color);
-	painter.drawText(pixmap.rect(), Qt::AlignCenter, emoji);
-	return QIcon(pixmap);
+	return QColor::fromRgbF(float(a.redF() * (1 - t) + b.redF() * t), float(a.greenF() * (1 - t) + b.greenF() * t),
+				float(a.blueF() * (1 - t) + b.blueF() * t));
+}
+
+static QString Css(const QColor &c)
+{
+	return c.name(QColor::HexRgb);
 }
 
 static QString BuiltInEmoji(const QString &id)
@@ -148,7 +120,6 @@ LayoutTabs::LayoutTabs(QMainWindow *mainWindow) : QObject(mainWindow), main(main
 	tabBar->setElideMode(Qt::ElideNone);
 	tabBar->setUsesScrollButtons(false);
 	tabBar->setContextMenuPolicy(Qt::CustomContextMenu);
-	tabBar->setStyleSheet(QStringLiteral(PILL_STYLE));
 
 	toolBar = new LayoutToolBar(tabBar, main);
 	// The object name lets QMainWindow save and restore the toolbar position.
@@ -161,10 +132,14 @@ LayoutTabs::LayoutTabs(QMainWindow *mainWindow) : QObject(mainWindow), main(main
 	addAction->setToolTip(T("AddLayout"));
 	if (QWidget *addButton = toolBar->widgetForAction(addAction)) {
 		addButton->setObjectName(QStringLiteral("CanvasDocksAddButton"));
-		addButton->setStyleSheet(QStringLiteral(ADD_BUTTON_STYLE));
+		this->addButton = addButton;
 	}
 
 	main->addToolBar(Qt::TopToolBarArea, toolBar);
+
+	// Re-colour the pills whenever the OBS theme (and with it the palette) changes.
+	tabBar->installEventFilter(this);
+	ApplyPillStyle();
 
 	connect(tabBar, &QTabBar::currentChanged, this, &LayoutTabs::OnCurrentChanged);
 	connect(tabBar, &QTabBar::customContextMenuRequested, this, &LayoutTabs::OnContextMenu);
@@ -227,20 +202,77 @@ void LayoutTabs::UpdateTabLook(int index)
 	QString name = BuiltInName(tab.id);
 	QString emoji = BuiltInEmoji(tab.id);
 	tabBar->setTabToolTip(index, name);
+	tabBar->setTabIcon(index, QIcon());
+	// The emoji is part of the text so it renders sharp and in colour.
 	switch (tab.display) {
 	case TabDisplay::IconOnly:
-		tabBar->setTabIcon(index, QIcon());
 		tabBar->setTabText(index, emoji);
 		break;
 	case TabDisplay::TextOnly:
-		tabBar->setTabIcon(index, QIcon());
 		tabBar->setTabText(index, name);
 		break;
 	default:
-		tabBar->setTabIcon(index, EmojiIcon(emoji, tabBar->palette().color(QPalette::Text)));
-		tabBar->setTabText(index, name);
+		tabBar->setTabText(index, emoji + QStringLiteral(" ") + name);
 		break;
 	}
+}
+
+// Builds the pill style from the current theme's palette: the selected pill
+// uses the theme's highlight colour, the rest are blends of its window and text
+// colours so they always stand out from the toolbar background.
+void LayoutTabs::ApplyPillStyle()
+{
+	// Use the application palette (set by the OBS theme). The toolbar's own palette
+	// can't be used: themes give QToolBar a transparent background, which turns
+	// its Window colour into transparent black.
+	QPalette pal = QApplication::palette();
+	QColor bg = pal.color(QPalette::Window);
+	QColor fg = pal.color(QPalette::WindowText);
+	QColor hl = pal.color(QPalette::Highlight);
+	QColor hlText = pal.color(QPalette::HighlightedText);
+
+	QString pills = QStringLiteral("QTabBar { background: transparent; border: none; }"
+				       "QTabBar::tab {"
+				       "  background: %1; color: %2; border: 1px solid %3; border-radius: 13px;"
+				       "  min-width: 0px; margin: 3px 3px;"
+				       "}"
+				       "QTabBar::tab:top, QTabBar::tab:bottom { height: 24px; padding: 0px 13px; }"
+				       "QTabBar::tab:left, QTabBar::tab:right { width: 24px; padding: 13px 0px; }"
+				       "QTabBar::tab:hover { background: %4; border-color: %5; color: %6; }"
+				       "QTabBar::tab:selected { background: %7; border-color: %8; color: %9; }"
+				       "QTabBar::tab:selected:hover { background: %10; }")
+				.arg(Css(Mix(bg, fg, 0.09)), Css(Mix(bg, fg, 0.80)), Css(Mix(bg, fg, 0.17)),
+				     Css(Mix(bg, fg, 0.16)), Css(Mix(bg, fg, 0.30)), Css(fg), Css(hl),
+				     Css(hl.lighter(125)), Css(hlText))
+				.arg(Css(hl.lighter(112)));
+
+	if (pills != lastPillStyle) {
+		lastPillStyle = pills;
+		tabBar->setStyleSheet(pills);
+	}
+
+	if (addButton) {
+		QString add = QStringLiteral("QToolButton {"
+					     "  background: transparent; color: %1; border: 1px dashed %2;"
+					     "  border-radius: 13px; padding: 0px; margin: 3px;"
+					     "  min-width: 24px; max-width: 24px; min-height: 24px; max-height: 24px;"
+					     "  font-size: 15px;"
+					     "}"
+					     "QToolButton:hover { background: %3; border: 1px solid %4; color: %5; }"
+					     "QToolButton:pressed { background: %6; }")
+				      .arg(Css(Mix(bg, fg, 0.75)), Css(Mix(bg, fg, 0.40)), Css(Mix(bg, fg, 0.12)),
+					   Css(hl.lighter(125)), Css(fg), Css(Mix(bg, fg, 0.20)));
+		if (add != addButton->styleSheet())
+			addButton->setStyleSheet(add);
+	}
+}
+
+bool LayoutTabs::eventFilter(QObject *watched, QEvent *event)
+{
+	if (watched == tabBar &&
+	    (event->type() == QEvent::ApplicationPaletteChange || event->type() == QEvent::PaletteChange))
+		QTimer::singleShot(0, this, [this] { ApplyPillStyle(); });
+	return QObject::eventFilter(watched, event);
 }
 
 /* ------------------------------------------------------------------------- */
