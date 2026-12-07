@@ -419,7 +419,8 @@ static QIcon PhoneIcon(const QColor &color)
 void LayoutTabs::UpdateButtonIcons()
 {
 	const QSize iconSize(18, 18);
-	QColor text = QApplication::palette().color(QPalette::WindowText);
+	// Same colour OBS uses for its own icons (#fefefe in dark themes, #202020 in light).
+	QColor iconColor = obs_frontend_is_theme_dark() ? QColor(0xfe, 0xfe, 0xfe) : QColor(0x20, 0x20, 0x20);
 
 	if (settingsButton) {
 		settingsButton->setIcon(ObsThemeIcon(QStringLiteral("settings/general.svg"),
@@ -429,10 +430,12 @@ void LayoutTabs::UpdateButtonIcons()
 	if (multistreamButton) {
 		multistreamButton->setIcon(ObsThemeIcon(QStringLiteral("sources/globe.svg"),
 							QStringLiteral(":/res/images/sources/globe.svg")));
-		multistreamButton->setIconSize(iconSize);
+		// OBS's globe fills its whole canvas while the gear has a margin, so draw it
+		// smaller to match the gear's visual size.
+		multistreamButton->setIconSize(QSize(16, 16));
 	}
 	if (verticalButton) {
-		verticalButton->setIcon(PhoneIcon(text));
+		verticalButton->setIcon(PhoneIcon(iconColor));
 		verticalButton->setIconSize(iconSize);
 	}
 }
