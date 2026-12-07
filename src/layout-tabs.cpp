@@ -34,7 +34,10 @@ with this program. If not, see <https://www.gnu.org/licenses/>
 #include <QDockWidget>
 #include <QAbstractButton>
 #include <QEvent>
+#include <QFile>
 #include <QFrame>
+#include <QPainter>
+#include <QPixmap>
 #include <QInputDialog>
 #include <QMenu>
 #include <QMessageBox>
@@ -149,17 +152,15 @@ LayoutTabs::LayoutTabs(QMainWindow *mainWindow) : QObject(mainWindow), main(main
 	// hidden unless that plugin's dock exists (see UpdatePluginButtons).
 	verticalButton = new QToolButton(toolBar);
 	verticalButton->setObjectName(QStringLiteral("CanvasDocksVerticalButton"));
-	verticalButton->setText(QString::fromUtf8("\xF0\x9F\x93\xB1")); // 📱
 	verticalButton->setToolTip(T("VerticalSettings"));
-	verticalButton->setToolButtonStyle(Qt::ToolButtonTextOnly);
+	verticalButton->setToolButtonStyle(Qt::ToolButtonIconOnly);
 	connect(verticalButton, &QToolButton::clicked, this, [this] { OpenPluginSettings(VERTICAL_DOCK_ID); });
 	verticalAction = toolBar->addWidget(verticalButton);
 
 	multistreamButton = new QToolButton(toolBar);
 	multistreamButton->setObjectName(QStringLiteral("CanvasDocksMultistreamButton"));
-	multistreamButton->setText(QString::fromUtf8("\xF0\x9F\x8C\x90")); // 🌐
 	multistreamButton->setToolTip(T("MultistreamSettings"));
-	multistreamButton->setToolButtonStyle(Qt::ToolButtonTextOnly);
+	multistreamButton->setToolButtonStyle(Qt::ToolButtonIconOnly);
 	connect(multistreamButton, &QToolButton::clicked, this, [this] { OpenPluginSettings(MULTISTREAM_DOCK_ID); });
 	multistreamAction = toolBar->addWidget(multistreamButton);
 
@@ -185,9 +186,8 @@ LayoutTabs::LayoutTabs(QMainWindow *mainWindow) : QObject(mainWindow), main(main
 
 	settingsButton = new QToolButton(toolBar);
 	settingsButton->setObjectName(QStringLiteral("CanvasDocksSettingsButton"));
-	settingsButton->setText(QString::fromUtf8("\xE2\x9A\x99\xEF\xB8\x8F")); // ⚙️
 	settingsButton->setToolTip(T("Settings"));
-	settingsButton->setToolButtonStyle(Qt::ToolButtonTextOnly);
+	settingsButton->setToolButtonStyle(Qt::ToolButtonIconOnly);
 	connect(settingsButton, &QToolButton::clicked, this, [this] {
 		// Same as File > Settings in OBS.
 		QMetaObject::invokeMethod(main, "on_action_Settings_triggered", Qt::QueuedConnection);
@@ -332,11 +332,20 @@ void LayoutTabs::ApplyPillStyle()
 					   Css(Mix(bg, fg, 0.09)));
 		if (add != addButton->styleSheet())
 			addButton->setStyleSheet(add);
-		// The settings and plugin buttons are the same round button.
-		for (QToolButton *button : {settingsButton.data(), verticalButton.data(), multistreamButton.data()}) {
-			if (button && add != button->styleSheet())
-				button->setStyleSheet(add);
-		}
+	}
+
+	// Settings and plugin buttons are plain icons; a soft circle shows on hover.
+	QString iconStyle = QStringLiteral("QToolButton {"
+					   "  background: transparent; border: none; border-radius: 14px;"
+					   "  padding: 0px; margin: 2px;"
+					   "  min-width: 28px; max-width: 28px; min-height: 28px; max-height: 28px;"
+					   "}"
+					   "QToolButton:hover { background: %1; }"
+					   "QToolButton:pressed { background: %2; }")
+				    .arg(Css(Mix(bg, fg, 0.14)), Css(Mix(bg, fg, 0.22)));
+	for (QToolButton *button : {settingsButton.data(), verticalButton.data(), multistreamButton.data()}) {
+		if (button && iconStyle != button->styleSheet())
+			button->setStyleSheet(iconStyle);
 	}
 
 	if (divider) {
@@ -362,6 +371,69 @@ void LayoutTabs::ApplyPillStyle()
 			QStringLiteral("QToolButton:checked:hover { background: %1; }").arg(Css(hl.lighter(112)));
 		if (studio != studioButton->styleSheet())
 			studioButton->setStyleSheet(studio);
+	}
+
+	UpdateButtonIcons();
+}
+
+// Loads one of OBS's own theme icons (theme:Dark/... or theme:Light/...),
+// falling back to OBS's built-in resource when the theme path isn't there.
+static QIcon ObsThemeIcon(const QString &path, const QString &fallback)
+{
+	QString themed =
+		QStringLiteral("theme:%1/%2")
+			.arg(obs_frontend_is_theme_dark() ? QStringLiteral("Dark") : QStringLiteral("Light"), path);
+	if (QFile::exists(themed))
+		return QIcon(themed);
+	return QIcon(fallback);
+}
+
+// OBS has no portrait / phone icon, so draw one in the same solid style as its
+// icons, in the theme's text colour.
+static QIcon PhoneIcon(const QColor &color)
+{
+	QIcon icon;
+	for (int size : {16, 24, 32, 48, 64}) {
+		QPixmap pixmap(size, size);
+		pixmap.fill(Qt::transparent);
+		QPainter p(&pixmap);
+		p.setRenderHint(QPainter::Antialiasing);
+		const qreal stroke = size * 0.11;
+		const qreal w = size * 0.56;
+		const qreal h = size * 0.88;
+		QRectF body((size - w) / 2.0, (size - h) / 2.0, w, h);
+		body.adjust(stroke / 2, stroke / 2, -stroke / 2, -stroke / 2);
+		p.setPen(QPen(color, stroke));
+		p.setBrush(Qt::NoBrush);
+		p.drawRoundedRect(body, size * 0.10, size * 0.10);
+		// Home indicator near the bottom.
+		p.setPen(QPen(color, stroke * 0.9, Qt::SolidLine, Qt::RoundCap));
+		qreal y = body.bottom() - size * 0.13;
+		p.drawLine(QPointF(size / 2.0 - size * 0.08, y), QPointF(size / 2.0 + size * 0.08, y));
+		p.end();
+		icon.addPixmap(pixmap);
+	}
+	return icon;
+}
+
+void LayoutTabs::UpdateButtonIcons()
+{
+	const QSize iconSize(18, 18);
+	QColor text = QApplication::palette().color(QPalette::WindowText);
+
+	if (settingsButton) {
+		settingsButton->setIcon(ObsThemeIcon(QStringLiteral("settings/general.svg"),
+						     QStringLiteral(":/settings/images/settings/general.svg")));
+		settingsButton->setIconSize(iconSize);
+	}
+	if (multistreamButton) {
+		multistreamButton->setIcon(ObsThemeIcon(QStringLiteral("sources/globe.svg"),
+							QStringLiteral(":/res/images/sources/globe.svg")));
+		multistreamButton->setIconSize(iconSize);
+	}
+	if (verticalButton) {
+		verticalButton->setIcon(PhoneIcon(text));
+		verticalButton->setIconSize(iconSize);
 	}
 }
 
