@@ -28,6 +28,7 @@ with this program. If not, see <https://www.gnu.org/licenses/>
 #include <QPointer>
 #include <QString>
 #include <QTabBar>
+#include <QTimer>
 #include <QToolBar>
 
 // How a built-in tab (Live / Build) is drawn in the tab bar.
@@ -87,6 +88,8 @@ private:
 	QMainWindow *main;
 	QPointer<QWidget> addButton;
 	QString lastPillStyle;
+	QTimer *fillTimer = nullptr;
+	bool mainCanvasPlaced = false;
 	QTabBar *tabBar;
 	LayoutToolBar *toolBar;
 	QHash<QString, LayoutTab> tabs;

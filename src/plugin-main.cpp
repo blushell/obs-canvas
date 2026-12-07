@@ -24,6 +24,7 @@ with this program. If not, see <https://www.gnu.org/licenses/>
 #include <QPointer>
 
 #include "layout-tabs.hpp"
+#include "main-canvas.hpp"
 
 OBS_DECLARE_MODULE()
 OBS_MODULE_USE_DEFAULT_LOCALE(PLUGIN_NAME, "en-US")
@@ -76,6 +77,10 @@ bool obs_module_load(void)
 		obs_log(LOG_ERROR, "main window not available, not loading");
 		return false;
 	}
+
+	// Has to happen now, before OBS restores its saved dock layout, so the
+	// canvas dock gets its saved position back on every start.
+	SetupMainCanvasDock(mainWindow);
 
 	layoutTabs = new LayoutTabs(mainWindow);
 

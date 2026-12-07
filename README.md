@@ -14,6 +14,12 @@ Clicking a pill swaps the whole layout. The selected pill uses your OBS theme's 
   when you install.
 - **+**: add as many of your own layouts as you like.
 
+The OBS **main canvas** (the preview, and the program view in studio mode) also becomes a dock
+called **Canvas**, just like in Aitum Stream Suite. You can move it, resize it, float it on another
+monitor, or tab it with other docks, and each layout remembers where it sits. It starts at the top of
+the window. If you ever lose it, turn it back on under **Docks → Canvas**, or right-click Live or
+Build and choose **Reset to Default**.
+
 Requires **OBS Studio 33** or newer (Windows x64).
 
 ## Using it
@@ -33,8 +39,8 @@ With **Auto-save Layout Changes** on (the default), whatever you change in a tab
 you switch away or when OBS saves. Turn it off if you want tabs to snap back to the last layout you
 saved by hand.
 
-The default Live and Build layouts only touch the standard OBS docks (Scenes, Sources, Audio Mixer,
-Scene Transitions, Controls). Browser docks and docks from other plugins stay where they are until you
+The default Live and Build layouts only touch the Canvas dock and the standard OBS docks (Scenes,
+Sources, Audio Mixer, Scene Transitions, Controls). Browser docks and docks from other plugins stay where they are until you
 arrange them in a tab yourself.
 
 You can move the toolbar to any edge of the window. To hide it, right-click an empty part of the

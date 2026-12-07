@@ -34,6 +34,15 @@ if(ENABLE_QT)
   )
 endif()
 
-target_sources(${CMAKE_PROJECT_NAME} PRIVATE src/plugin-main.cpp src/layout-tabs.cpp src/layout-tabs.hpp)
+target_sources(
+  ${CMAKE_PROJECT_NAME}
+  PRIVATE src/plugin-main.cpp src/layout-tabs.cpp src/layout-tabs.hpp src/main-canvas.cpp src/main-canvas.hpp
+)
 
 set_target_properties_plugin(${CMAKE_PROJECT_NAME} PROPERTIES OUTPUT_NAME ${_name})
+
+# OBS 33's plugin manager reads the version and display name from data/manifest.json
+file(READ "${CMAKE_CURRENT_SOURCE_DIR}/buildspec.json" _manifest_buildspec)
+string(JSON _displayName GET ${_manifest_buildspec} displayName)
+configure_file(cmake/manifest.json.in "${CMAKE_CURRENT_BINARY_DIR}/manifest.json" @ONLY)
+install(FILES "${CMAKE_CURRENT_BINARY_DIR}/manifest.json" DESTINATION "${CMAKE_PROJECT_NAME}/data")

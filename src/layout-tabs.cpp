@@ -21,6 +21,7 @@ with this program. If not, see <https://www.gnu.org/licenses/>
 */
 
 #include "layout-tabs.hpp"
+#include "main-canvas.hpp"
 
 #include <obs-module.h>
 #include <obs-frontend-api.h>
@@ -140,6 +141,14 @@ LayoutTabs::LayoutTabs(QMainWindow *mainWindow) : QObject(mainWindow), main(main
 	// Re-colour the pills whenever the OBS theme (and with it the palette) changes.
 	tabBar->installEventFilter(this);
 	ApplyPillStyle();
+
+	// When the window is resized the empty space left by the main canvas grows;
+	// give it back to the docks shortly after resizing stops.
+	fillTimer = new QTimer(this);
+	fillTimer->setSingleShot(true);
+	fillTimer->setInterval(150);
+	connect(fillTimer, &QTimer::timeout, this, [this] { FillCentralWidget(main); });
+	main->installEventFilter(this);
 
 	connect(tabBar, &QTabBar::currentChanged, this, &LayoutTabs::OnCurrentChanged);
 	connect(tabBar, &QTabBar::customContextMenuRequested, this, &LayoutTabs::OnContextMenu);
@@ -270,6 +279,8 @@ void LayoutTabs::ApplyPillStyle()
 
 bool LayoutTabs::eventFilter(QObject *watched, QEvent *event)
 {
+	if (watched == main && event->type() == QEvent::Resize && loaded && !switching)
+		fillTimer->start();
 	if (watched == tabBar &&
 	    (event->type() == QEvent::ApplicationPaletteChange || event->type() == QEvent::PaletteChange))
 		QTimer::singleShot(0, this, [this] { ApplyPillStyle(); });
@@ -299,6 +310,7 @@ void LayoutTabs::Load()
 	if (data) {
 		obs_data_set_default_bool(data, "auto_save", true);
 		autoSave = obs_data_get_bool(data, "auto_save");
+		mainCanvasPlaced = obs_data_get_bool(data, "main_canvas_placed");
 		selectId = QString::fromUtf8(obs_data_get_string(data, "current"));
 
 		obs_data_array_t *arr = obs_data_get_array(data, "tabs");
@@ -338,6 +350,14 @@ void LayoutTabs::Load()
 		AddTabToBar(live, 0);
 	}
 
+	// The first time the canvas dock exists, put it at the top so the preview
+	// is where people expect it.
+	if (!mainCanvasPlaced && MainCanvasDock(main)) {
+		ShowMainCanvasDock(main);
+		mainCanvasPlaced = true;
+		QTimer::singleShot(100, this, [this] { FillCentralWidget(main); });
+	}
+
 	bool firstRun = !data;
 	if (firstRun) {
 		// First run: the current OBS layout becomes the starting Build layout,
@@ -367,6 +387,7 @@ void LayoutTabs::Save()
 
 	obs_data_t *data = obs_data_create();
 	obs_data_set_bool(data, "auto_save", autoSave);
+	obs_data_set_bool(data, "main_canvas_placed", mainCanvasPlaced);
 	obs_data_set_string(data, "current", currentId.toUtf8().constData());
 
 	obs_data_array_t *arr = obs_data_array_create();
@@ -455,9 +476,11 @@ void LayoutTabs::ApplyLayout(const QString &id)
 
 	FixMaximizedGeometry();
 	toolBar->UpdateTabShape();
+	QTimer::singleShot(50, this, [this] { FillCentralWidget(main); });
 }
 
 // Default layouts for the built-in tabs. They only touch the standard OBS docks
+// and the main canvas dock
 // and leave docks from other plugins and custom browser docks where they are.
 //   Build: every standard OBS dock visible, for setting up scenes and sources.
 //   Live:  scenes, audio mixer and controls; sources and transitions hidden.
@@ -490,6 +513,9 @@ void LayoutTabs::ApplyDefault(const QString &id)
 
 	if (auto stats = main->findChild<QDockWidget *>(QStringLiteral("statsDock")))
 		stats->setVisible(false);
+
+	// Both built-in layouts show the main canvas at the top.
+	ShowMainCanvasDock(main);
 }
 
 void LayoutTabs::FixMaximizedGeometry()

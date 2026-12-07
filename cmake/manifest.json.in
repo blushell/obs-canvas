@@ -1,0 +1,16 @@
+{
+    "id": "@_name@",
+    "name": "@_name@",
+    "display_name": "@_displayName@",
+    "version": "@_version@",
+    "os_arch": "windows-x64",
+    "description": "Switchable dock layout tabs (Live, Build and your own) for the OBS main window.",
+    "long_description": "Adds a toolbar of layout pills to the OBS main window. Each pill remembers its own dock arrangement, and clicking one swaps the whole layout.",
+    "urls": {
+        "repository": "@_website@",
+        "website": "@_website@",
+        "support": "@_website@/issues"
+    },
+    "has_banner": false,
+    "has_icon": false
+}
