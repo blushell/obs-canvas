@@ -20,6 +20,14 @@ monitor, or tab it with other docks, and each layout remembers where it sits. It
 the window. If you ever lose it, turn it back on under **Docks → Canvas**, or right-click Live or
 Build and choose **Reset to Default**.
 
+It also adds **Properties**, **Filters** and **Transform** docks, ported from Aitum Stream Suite. They
+follow whatever is selected in the main canvas, or the current scene when nothing is selected, so
+you can edit a source's settings, filters and position without opening dialogs. The default Build
+layout shows them on the right, with Properties and Transform tabbed together and Filters below.
+They're also in the **Docks** menu.
+
+The bar has a **🎬 Studio Mode** pill and a round **⚙️ Settings** button on the far right.
+
 Requires **OBS Studio 33** or newer (Windows x64).
 
 ## Using it
@@ -79,6 +87,6 @@ next to it. That is the plugin layout OBS 33 expects; the old `bin\64bit` layout
 
 ## Credits
 
-The tab-bar idea and behaviour come from the dock modes in
+The layout tabs, the main canvas dock and the Properties, Filters and Transform docks come from
 [Aitum Stream Suite](https://github.com/Aitum/obs-aitum-stream-suite) (GPL-2.0) by Aitum.
 The build system is based on [obs-plugintemplate](https://github.com/obsproject/obs-plugintemplate).
