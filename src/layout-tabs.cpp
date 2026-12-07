@@ -22,6 +22,7 @@ with this program. If not, see <https://www.gnu.org/licenses/>
 
 #include "layout-tabs.hpp"
 #include "main-canvas.hpp"
+#include "source-docks.hpp"
 
 #include <obs-module.h>
 #include <obs-frontend-api.h>
@@ -37,6 +38,7 @@ with this program. If not, see <https://www.gnu.org/licenses/>
 #include <QMessageBox>
 #include <QScreen>
 #include <QTimer>
+#include <QToolButton>
 #include <QUuid>
 
 #include <algorithm>
@@ -135,6 +137,32 @@ LayoutTabs::LayoutTabs(QMainWindow *mainWindow) : QObject(mainWindow), main(main
 		addButton->setObjectName(QStringLiteral("CanvasDocksAddButton"));
 		this->addButton = addButton;
 	}
+
+	// Push the studio mode and settings buttons to the far end of the bar.
+	auto spacer = new QWidget(toolBar);
+	spacer->setSizePolicy(QSizePolicy::Expanding, QSizePolicy::Expanding);
+	toolBar->addWidget(spacer);
+
+	studioButton = new QToolButton(toolBar);
+	studioButton->setObjectName(QStringLiteral("CanvasDocksStudioModeButton"));
+	studioButton->setText(QString::fromUtf8("\xF0\x9F\x8E\xAC ") + T("StudioMode")); // 🎬
+	studioButton->setToolTip(T("StudioModeTooltip"));
+	studioButton->setCheckable(true);
+	studioButton->setToolButtonStyle(Qt::ToolButtonTextOnly);
+	connect(studioButton, &QToolButton::clicked, this,
+		[](bool checked) { obs_frontend_set_preview_program_mode(checked); });
+	toolBar->addWidget(studioButton);
+
+	settingsButton = new QToolButton(toolBar);
+	settingsButton->setObjectName(QStringLiteral("CanvasDocksSettingsButton"));
+	settingsButton->setText(QString::fromUtf8("\xE2\x9A\x99\xEF\xB8\x8F")); // ⚙️
+	settingsButton->setToolTip(T("Settings"));
+	settingsButton->setToolButtonStyle(Qt::ToolButtonTextOnly);
+	connect(settingsButton, &QToolButton::clicked, this, [this] {
+		// Same as File > Settings in OBS.
+		QMetaObject::invokeMethod(main, "on_action_Settings_triggered", Qt::QueuedConnection);
+	});
+	toolBar->addWidget(settingsButton);
 
 	main->addToolBar(Qt::TopToolBarArea, toolBar);
 
@@ -274,7 +302,33 @@ void LayoutTabs::ApplyPillStyle()
 					   Css(Mix(bg, fg, 0.09)));
 		if (add != addButton->styleSheet())
 			addButton->setStyleSheet(add);
+		// The settings button is the same round button.
+		if (settingsButton && add != settingsButton->styleSheet())
+			settingsButton->setStyleSheet(add);
 	}
+
+	if (studioButton) {
+		QString studio =
+			QStringLiteral("QToolButton {"
+				       "  background: %1; color: %2; border: 1px solid %3;"
+				       "  border-radius: 13px; padding: 0px 13px; margin: 3px;"
+				       "  min-height: 24px; max-height: 24px;"
+				       "}"
+				       "QToolButton:hover { background: %4; border-color: %5; color: %6; }"
+				       "QToolButton:checked { background: %7; border-color: %8; color: %9; }")
+				.arg(Css(Mix(bg, fg, 0.09)), Css(Mix(bg, fg, 0.80)), Css(Mix(bg, fg, 0.17)),
+				     Css(Mix(bg, fg, 0.16)), Css(Mix(bg, fg, 0.30)), Css(fg), Css(hl),
+				     Css(hl.lighter(125)), Css(hlText)) +
+			QStringLiteral("QToolButton:checked:hover { background: %1; }").arg(Css(hl.lighter(112)));
+		if (studio != studioButton->styleSheet())
+			studioButton->setStyleSheet(studio);
+	}
+}
+
+void LayoutTabs::SetStudioModeChecked(bool on)
+{
+	if (studioButton && studioButton->isChecked() != on)
+		studioButton->setChecked(on);
 }
 
 bool LayoutTabs::eventFilter(QObject *watched, QEvent *event)
@@ -482,7 +536,7 @@ void LayoutTabs::ApplyLayout(const QString &id)
 // Default layouts for the built-in tabs. They only touch the standard OBS docks
 // and the main canvas dock
 // and leave docks from other plugins and custom browser docks where they are.
-//   Build: every standard OBS dock visible, for setting up scenes and sources.
+//   Build: every standard OBS dock visible plus Properties, Transform and Filters.
 //   Live:  scenes, audio mixer and controls; sources and transitions hidden.
 void LayoutTabs::ApplyDefault(const QString &id)
 {
@@ -516,6 +570,12 @@ void LayoutTabs::ApplyDefault(const QString &id)
 
 	// Both built-in layouts show the main canvas at the top.
 	ShowMainCanvasDock(main);
+
+	// Properties, Transform and Filters are for building scenes.
+	if (live)
+		HideSourceDocks(main);
+	else
+		ShowSourceDocksForBuild(main);
 }
 
 void LayoutTabs::FixMaximizedGeometry()

@@ -25,6 +25,7 @@ with this program. If not, see <https://www.gnu.org/licenses/>
 
 #include "layout-tabs.hpp"
 #include "main-canvas.hpp"
+#include "source-docks.hpp"
 
 OBS_DECLARE_MODULE()
 OBS_MODULE_USE_DEFAULT_LOCALE(PLUGIN_NAME, "en-US")
@@ -34,12 +35,21 @@ static QPointer<LayoutTabs> layoutTabs;
 
 static void frontend_event(enum obs_frontend_event event, void *)
 {
+	SourceDocksFrontendEvent(event);
+
 	if (!layoutTabs)
 		return;
 
 	switch (event) {
 	case OBS_FRONTEND_EVENT_FINISHED_LOADING:
 		layoutTabs->Load();
+		layoutTabs->SetStudioModeChecked(obs_frontend_preview_program_mode_active());
+		break;
+	case OBS_FRONTEND_EVENT_STUDIO_MODE_ENABLED:
+		layoutTabs->SetStudioModeChecked(true);
+		break;
+	case OBS_FRONTEND_EVENT_STUDIO_MODE_DISABLED:
+		layoutTabs->SetStudioModeChecked(false);
 		break;
 	case OBS_FRONTEND_EVENT_EXIT:
 		// The layout itself was captured in the save callback, which runs
@@ -81,6 +91,7 @@ bool obs_module_load(void)
 	// Has to happen now, before OBS restores its saved dock layout, so the
 	// canvas dock gets its saved position back on every start.
 	SetupMainCanvasDock(mainWindow);
+	CreateSourceDocks(mainWindow);
 
 	layoutTabs = new LayoutTabs(mainWindow);
 

@@ -30,6 +30,7 @@ with this program. If not, see <https://www.gnu.org/licenses/>
 #include <QTabBar>
 #include <QTimer>
 #include <QToolBar>
+#include <QToolButton>
 
 // How a built-in tab (Live / Build) is drawn in the tab bar.
 enum class TabDisplay : int {
@@ -75,6 +76,8 @@ public:
 	// (only when auto-save is on, unless force is set).
 	void CaptureCurrent(bool force);
 	bool IsLoaded() const { return loaded; }
+	// Keeps the studio mode button in step with OBS.
+	void SetStudioModeChecked(bool on);
 
 private slots:
 	void OnCurrentChanged(int index);
@@ -87,6 +90,8 @@ protected:
 private:
 	QMainWindow *main;
 	QPointer<QWidget> addButton;
+	QPointer<QToolButton> studioButton;
+	QPointer<QToolButton> settingsButton;
 	QString lastPillStyle;
 	QTimer *fillTimer = nullptr;
 	bool mainCanvasPlaced = false;
