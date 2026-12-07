@@ -68,7 +68,8 @@ The first configure downloads the OBS 33.0.0 sources plus the prebuilt OBS depen
 
 Copy the `obs-canvas-docks` folder from `release` (or from the downloaded zip) into
 `C:\ProgramData\obs-studio\plugins\`. You should end up with
-`C:\ProgramData\obs-studio\plugins\obs-canvas-docks\bin\64bit\obs-canvas-docks.dll`.
+`C:\ProgramData\obs-studio\plugins\obs-canvas-docks\obs-canvas-docks.dll` with the `data` folder
+next to it. That is the plugin layout OBS 33 expects; the old `bin\64bit` layout is not used.
 
 ## Credits
 
