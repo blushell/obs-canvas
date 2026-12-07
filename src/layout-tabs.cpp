@@ -32,7 +32,9 @@ with this program. If not, see <https://www.gnu.org/licenses/>
 #include <QAction>
 #include <QApplication>
 #include <QDockWidget>
+#include <QAbstractButton>
 #include <QEvent>
+#include <QFrame>
 #include <QInputDialog>
 #include <QMenu>
 #include <QMessageBox>
@@ -142,6 +144,34 @@ LayoutTabs::LayoutTabs(QMainWindow *mainWindow) : QObject(mainWindow), main(main
 	auto spacer = new QWidget(toolBar);
 	spacer->setSizePolicy(QSizePolicy::Expanding, QSizePolicy::Expanding);
 	toolBar->addWidget(spacer);
+
+	// Settings buttons for Aitum's Vertical and Multistream plugins. They stay
+	// hidden unless that plugin's dock exists (see UpdatePluginButtons).
+	verticalButton = new QToolButton(toolBar);
+	verticalButton->setObjectName(QStringLiteral("CanvasDocksVerticalButton"));
+	verticalButton->setText(QString::fromUtf8("\xF0\x9F\x93\xB1")); // 📱
+	verticalButton->setToolTip(T("VerticalSettings"));
+	verticalButton->setToolButtonStyle(Qt::ToolButtonTextOnly);
+	connect(verticalButton, &QToolButton::clicked, this, [this] { OpenPluginSettings(VERTICAL_DOCK_ID); });
+	verticalAction = toolBar->addWidget(verticalButton);
+
+	multistreamButton = new QToolButton(toolBar);
+	multistreamButton->setObjectName(QStringLiteral("CanvasDocksMultistreamButton"));
+	multistreamButton->setText(QString::fromUtf8("\xF0\x9F\x8C\x90")); // 🌐
+	multistreamButton->setToolTip(T("MultistreamSettings"));
+	multistreamButton->setToolButtonStyle(Qt::ToolButtonTextOnly);
+	connect(multistreamButton, &QToolButton::clicked, this, [this] { OpenPluginSettings(MULTISTREAM_DOCK_ID); });
+	multistreamAction = toolBar->addWidget(multistreamButton);
+
+	// Divider line between the plugin buttons and studio mode / settings.
+	divider = new QFrame(toolBar);
+	divider->setObjectName(QStringLiteral("CanvasDocksDivider"));
+	divider->setFixedSize(13, 24);
+	dividerAction = toolBar->addWidget(divider);
+
+	verticalAction->setVisible(false);
+	multistreamAction->setVisible(false);
+	dividerAction->setVisible(false);
 
 	studioButton = new QToolButton(toolBar);
 	studioButton->setObjectName(QStringLiteral("CanvasDocksStudioModeButton"));
@@ -302,9 +332,19 @@ void LayoutTabs::ApplyPillStyle()
 					   Css(Mix(bg, fg, 0.09)));
 		if (add != addButton->styleSheet())
 			addButton->setStyleSheet(add);
-		// The settings button is the same round button.
-		if (settingsButton && add != settingsButton->styleSheet())
-			settingsButton->setStyleSheet(add);
+		// The settings and plugin buttons are the same round button.
+		for (QToolButton *button : {settingsButton.data(), verticalButton.data(), multistreamButton.data()}) {
+			if (button && add != button->styleSheet())
+				button->setStyleSheet(add);
+		}
+	}
+
+	if (divider) {
+		QString line = QStringLiteral("QFrame#CanvasDocksDivider { background: transparent; border: none;"
+					      " border-left: 1px solid %1; margin: 2px 6px; }")
+				       .arg(Css(Mix(bg, fg, 0.28)));
+		if (line != divider->styleSheet())
+			divider->setStyleSheet(line);
 	}
 
 	if (studioButton) {
@@ -325,6 +365,45 @@ void LayoutTabs::ApplyPillStyle()
 	}
 }
 
+// Shows a plugin's settings button only while that plugin's dock exists.
+void LayoutTabs::UpdatePluginButtons()
+{
+	bool vertical = main->findChild<QDockWidget *>(QStringLiteral(VERTICAL_DOCK_ID)) != nullptr;
+	bool multistream = main->findChild<QDockWidget *>(QStringLiteral(MULTISTREAM_DOCK_ID)) != nullptr;
+	if (verticalAction)
+		verticalAction->setVisible(vertical);
+	if (multistreamAction)
+		multistreamAction->setVisible(multistream);
+	if (dividerAction)
+		dividerAction->setVisible(vertical || multistream);
+}
+
+// Opens a plugin's settings by pressing the settings (gear) button in its own
+// dock, so the plugin opens its real settings window, even when the dock is hidden.
+void LayoutTabs::OpenPluginSettings(const char *dockId)
+{
+	auto dock = main->findChild<QDockWidget *>(QString::fromUtf8(dockId));
+	QWidget *content = dock ? dock->widget() : nullptr;
+	if (!content) {
+		UpdatePluginButtons();
+		return;
+	}
+
+	// Vertical exposes this as a slot on its canvas dock.
+	if (content->metaObject()->indexOfMethod("ConfigButtonClicked()") >= 0 &&
+	    QMetaObject::invokeMethod(content, "ConfigButtonClicked", Qt::DirectConnection))
+		return;
+
+	for (QAbstractButton *button : content->findChildren<QAbstractButton *>()) {
+		if (button->property("class").toString() == QStringLiteral("icon-gear") ||
+		    button->property("themeID").toString() == QStringLiteral("configIconSmall")) {
+			button->click();
+			return;
+		}
+	}
+	obs_log(LOG_WARNING, "could not find the settings button in dock %s", dockId);
+}
+
 void LayoutTabs::SetStudioModeChecked(bool on)
 {
 	if (studioButton && studioButton->isChecked() != on)
@@ -335,6 +414,14 @@ bool LayoutTabs::eventFilter(QObject *watched, QEvent *event)
 {
 	if (watched == main && event->type() == QEvent::Resize && loaded && !switching)
 		fillTimer->start();
+	if (watched == main && (event->type() == QEvent::ChildAdded || event->type() == QEvent::ChildRemoved))
+		if (!pluginCheckPending) {
+			pluginCheckPending = true;
+			QTimer::singleShot(0, this, [this] {
+				pluginCheckPending = false;
+				UpdatePluginButtons();
+			});
+		}
 	if (watched == tabBar &&
 	    (event->type() == QEvent::ApplicationPaletteChange || event->type() == QEvent::PaletteChange))
 		QTimer::singleShot(0, this, [this] { ApplyPillStyle(); });

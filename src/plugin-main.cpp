@@ -44,6 +44,10 @@ static void frontend_event(enum obs_frontend_event event, void *)
 	case OBS_FRONTEND_EVENT_FINISHED_LOADING:
 		layoutTabs->Load();
 		layoutTabs->SetStudioModeChecked(obs_frontend_preview_program_mode_active());
+		layoutTabs->UpdatePluginButtons();
+		break;
+	case OBS_FRONTEND_EVENT_SCENE_COLLECTION_CHANGED:
+		layoutTabs->UpdatePluginButtons();
 		break;
 	case OBS_FRONTEND_EVENT_STUDIO_MODE_ENABLED:
 		layoutTabs->SetStudioModeChecked(true);

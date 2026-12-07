@@ -22,7 +22,9 @@ with this program. If not, see <https://www.gnu.org/licenses/>
 
 #pragma once
 
+#include <QAction>
 #include <QByteArray>
+#include <QFrame>
 #include <QHash>
 #include <QMainWindow>
 #include <QPointer>
@@ -31,6 +33,10 @@ with this program. If not, see <https://www.gnu.org/licenses/>
 #include <QTimer>
 #include <QToolBar>
 #include <QToolButton>
+
+// Dock ids used by Aitum's Vertical and Multistream plugins.
+#define VERTICAL_DOCK_ID "VerticalCanvasDock"
+#define MULTISTREAM_DOCK_ID "AitumMultistreamDock"
 
 // How a built-in tab (Live / Build) is drawn in the tab bar.
 enum class TabDisplay : int {
@@ -78,6 +84,8 @@ public:
 	bool IsLoaded() const { return loaded; }
 	// Keeps the studio mode button in step with OBS.
 	void SetStudioModeChecked(bool on);
+	// Shows the Vertical / Multistream buttons when those plugins are loaded.
+	void UpdatePluginButtons();
 
 private slots:
 	void OnCurrentChanged(int index);
@@ -92,6 +100,13 @@ private:
 	QPointer<QWidget> addButton;
 	QPointer<QToolButton> studioButton;
 	QPointer<QToolButton> settingsButton;
+	QPointer<QToolButton> verticalButton;
+	QPointer<QToolButton> multistreamButton;
+	QPointer<QFrame> divider;
+	QAction *verticalAction = nullptr;
+	QAction *multistreamAction = nullptr;
+	QAction *dividerAction = nullptr;
+	bool pluginCheckPending = false;
 	QString lastPillStyle;
 	QTimer *fillTimer = nullptr;
 	bool mainCanvasPlaced = false;
@@ -119,4 +134,5 @@ private:
 	bool NameInUse(const QString &name, const QString &ignoreId) const;
 	void FixMaximizedGeometry();
 	void ApplyPillStyle();
+	void OpenPluginSettings(const char *dockId);
 };
