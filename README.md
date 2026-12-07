@@ -3,14 +3,15 @@
 Switchable **dock layout tabs** for the OBS Studio main window. It's the "dock modes" tab bar from
 [Aitum Stream Suite](https://github.com/Aitum/obs-aitum-stream-suite) without the rest of the suite.
 
-The plugin adds a small toolbar with tabs. Each tab remembers its own dock arrangement: which docks
-are visible, where they sit, how big they are, and whether they float. Clicking a tab swaps the whole
-layout.
+The plugin adds a small toolbar of pill buttons. Each pill is a layout that remembers its own dock
+arrangement: which docks are visible, where they sit, how big they are, and whether they float.
+Clicking a pill swaps the whole layout. The selected pill uses your OBS theme's highlight colour.
 
 - **📡 Live**: a layout for when you're streaming. By default it shows Scenes, Audio Mixer and Controls,
   and hides Sources and Scene Transitions.
 - **🔨 Build**: a layout for setting things up. By default every standard OBS dock is shown.
-- **User**: created on first run with the layout you already had, so nothing moves when you install.
+- On first run, the layout you already had becomes the starting **Build** layout, so nothing moves
+  when you install.
 - **+**: add as many of your own layouts as you like.
 
 Requires **OBS Studio 33** or newer (Windows x64).
@@ -19,11 +20,11 @@ Requires **OBS Studio 33** or newer (Windows x64).
 
 | Action | How |
 | --- | --- |
-| Switch layout | Click a tab |
-| Add a layout | Click **+**, or right-click the tab bar and choose **Add Layout**. A new tab starts as a copy of what's on screen. |
-| Reorder tabs | Drag them |
-| Rename / Remove | Right-click one of your own tabs |
-| Duplicate | Right-click any tab and choose **Duplicate** |
+| Switch layout | Click a pill |
+| Add a layout | Click **+**, or right-click the tab bar and choose **Add Layout**. A new layout starts as a copy of what's on screen. |
+| Reorder layouts | Drag the pills |
+| Rename / Remove | Right-click one of your own layouts |
+| Duplicate | Right-click any pill and choose **Duplicate** |
 | Reset Live or Build | Right-click and choose **Reset to Default** |
 | Icon / text display | Right-click Live or Build and choose **Show As** |
 | Save layout manually | Right-click and choose **Save Current Layout** |

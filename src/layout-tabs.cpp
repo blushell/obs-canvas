@@ -44,6 +44,32 @@ with this program. If not, see <https://www.gnu.org/licenses/>
 static const char *LIVE_ID = "live";
 static const char *BUILD_ID = "build";
 
+// Pill look for the layout buttons. palette() colours come from the active OBS
+// theme, so the selected pill uses the theme's highlight colour.
+#define PILL_STYLE                                                                                 \
+	"QTabBar { background: transparent; }"                                                     \
+	"QTabBar::tab {"                                                                           \
+	"  background: palette(button); color: palette(button-text);"                              \
+	"  border: 1px solid palette(mid); border-radius: 13px;"                                   \
+	"  min-height: 24px; padding: 1px 14px; margin: 3px;"                                      \
+	"}"                                                                                        \
+	"QTabBar::tab:hover { border-color: palette(highlight); }"                                 \
+	"QTabBar::tab:selected {"                                                                  \
+	"  background: palette(highlight); color: palette(highlighted-text);"                      \
+	"  border-color: palette(highlight);"                                                      \
+	"}"                                                                                        \
+	"QTabBar::tab:west, QTabBar::tab:east { min-height: 0; min-width: 24px; padding: 14px 1px; }" \
+	"QTabBar::tear { width: 0; border: none; }"
+
+#define ADD_BUTTON_STYLE                                                             \
+	"QToolButton {"                                                              \
+	"  background: transparent; color: palette(button-text);"                    \
+	"  border: 1px dashed palette(mid); border-radius: 13px;"                    \
+	"  min-width: 26px; max-width: 26px; min-height: 26px; max-height: 26px;"    \
+	"  padding: 0; margin: 3px;"                                                 \
+	"}"                                                                          \
+	"QToolButton:hover { border-style: solid; border-color: palette(highlight); }"
+
 static inline QString T(const char *key)
 {
 	return QString::fromUtf8(obs_module_text(key));
@@ -119,8 +145,10 @@ LayoutTabs::LayoutTabs(QMainWindow *mainWindow) : QObject(mainWindow), main(main
 	tabBar->setMovable(true);
 	tabBar->setExpanding(false);
 	tabBar->setDrawBase(false);
-	tabBar->setElideMode(Qt::ElideRight);
+	tabBar->setElideMode(Qt::ElideNone);
+	tabBar->setUsesScrollButtons(false);
 	tabBar->setContextMenuPolicy(Qt::CustomContextMenu);
+	tabBar->setStyleSheet(QStringLiteral(PILL_STYLE));
 
 	toolBar = new LayoutToolBar(tabBar, main);
 	// The object name lets QMainWindow save and restore the toolbar position.
@@ -132,9 +160,8 @@ LayoutTabs::LayoutTabs(QMainWindow *mainWindow) : QObject(mainWindow), main(main
 	QAction *addAction = toolBar->addAction(QStringLiteral("+"), this, &LayoutTabs::AddLayout);
 	addAction->setToolTip(T("AddLayout"));
 	if (QWidget *addButton = toolBar->widgetForAction(addAction)) {
-		// Let the OBS themes draw their "+" icon on the button when they have one.
-		addButton->setProperty("themeID", QStringLiteral("addIconSmall"));
-		addButton->setProperty("class", QStringLiteral("icon-plus"));
+		addButton->setObjectName(QStringLiteral("CanvasDocksAddButton"));
+		addButton->setStyleSheet(QStringLiteral(ADD_BUTTON_STYLE));
 	}
 
 	main->addToolBar(Qt::TopToolBarArea, toolBar);
@@ -280,13 +307,10 @@ void LayoutTabs::Load()
 
 	bool firstRun = !data;
 	if (firstRun) {
-		// First run: keep the user's current OBS layout in a "User" tab so nothing moves.
-		LayoutTab user;
-		user.id = QUuid::createUuid().toString(QUuid::WithoutBraces);
-		user.name = T("User");
-		user.state = main->saveState();
-		AddTabToBar(user);
-		selectId = user.id;
+		// First run: the current OBS layout becomes the starting Build layout,
+		// so nothing on screen moves when the plugin is installed.
+		tabs[BUILD_ID].state = main->saveState();
+		selectId = BUILD_ID;
 	}
 
 	if (IndexOf(selectId) < 0)
