@@ -36,8 +36,48 @@ endif()
 
 target_sources(
   ${CMAKE_PROJECT_NAME}
-  PRIVATE src/plugin-main.cpp src/layout-tabs.cpp src/layout-tabs.hpp src/main-canvas.cpp src/main-canvas.hpp
+  PRIVATE
+    src/plugin-main.cpp
+    src/layout-tabs.cpp
+    src/layout-tabs.hpp
+    src/main-canvas.cpp
+    src/main-canvas.hpp
+    src/source-docks.cpp
+    src/source-docks.hpp
+    src/docks/properties-dock.cpp
+    src/docks/properties-dock.hpp
+    src/docks/filters-dock.cpp
+    src/docks/filters-dock.hpp
+    src/docks/transform-dock.cpp
+    src/docks/transform-dock.hpp
+    src/dialogs/name-dialog.cpp
+    src/dialogs/name-dialog.hpp
+    src/utils/color.cpp
+    src/utils/color.hpp
+    src/utils/icon.cpp
+    src/utils/icon.hpp
+    src/utils/widgets/accessible-alignment-cell.cpp
+    src/utils/widgets/accessible-alignment-cell.hpp
+    src/utils/widgets/accessible-alignment-selector.cpp
+    src/utils/widgets/accessible-alignment-selector.hpp
+    src/utils/widgets/alignment-selector.cpp
+    src/utils/widgets/alignment-selector.hpp
+    src/utils/widgets/double-slider.cpp
+    src/utils/widgets/double-slider.hpp
+    src/utils/widgets/focus-scroll-spinbox.cpp
+    src/utils/widgets/focus-scroll-spinbox.hpp
+    src/utils/widgets/locked-checkbox.cpp
+    src/utils/widgets/locked-checkbox.hpp
+    src/utils/widgets/slider-ignore-scroll.cpp
+    src/utils/widgets/slider-ignore-scroll.hpp
+    src/utils/widgets/visibility-checkbox.cpp
+    src/utils/widgets/visibility-checkbox.hpp
+    src/utils/widgets/visibility-item-widget.cpp
+    src/utils/widgets/visibility-item-widget.hpp
 )
+
+# The ported docks include their helpers as <src/...>
+target_include_directories(${CMAKE_PROJECT_NAME} PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}")
 
 set_target_properties_plugin(${CMAKE_PROJECT_NAME} PROPERTIES OUTPUT_NAME ${_name})
 
