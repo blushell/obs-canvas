@@ -25,11 +25,42 @@ jobs:
     permissions:
       contents: read
 
+  check-version:
+    name: Check Version 🔢
+    if: github.ref_type == 'branch' && (github.ref_name == 'main' || github.ref_name == 'master')
+    runs-on: ubuntu-24.04
+    outputs:
+      release: ${{ steps.check.outputs.release }}
+      version: ${{ steps.check.outputs.version }}
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Check For New Version 🔢
+        id: check
+        run: |
+          : Check For New Version 🔢
+          if [[ "${RUNNER_DEBUG}" ]]; then set -x; fi
+
+          version="$(jq -r '.version' buildspec.json)"
+          echo "version=${version}" >> $GITHUB_OUTPUT
+
+          # A release is made the first time a version number reaches main.
+          if git ls-remote --exit-code --tags origin "refs/tags/${version}" > /dev/null; then
+            echo "Version ${version} is already tagged, no release needed."
+            echo 'release=false' >> $GITHUB_OUTPUT
+          else
+            echo "New version ${version}: a draft release will be created after the builds pass."
+            echo 'release=true' >> $GITHUB_OUTPUT
+          fi
+
   create-release:
     name: Create Release 🛫
-    if: github.ref_type == 'tag'
+    # Runs for a pushed version tag, or for a push to main that bumped the version in buildspec.json.
+    if: >-
+      ${{ !cancelled() && needs.build-project.result == 'success' &&
+      (github.ref_type == 'tag' || needs.check-version.outputs.release == 'true') }}
     runs-on: ubuntu-24.04
-    needs: build-project
+    needs: [build-project, check-version]
     defaults:
       run:
         shell: bash
@@ -41,16 +72,22 @@ jobs:
           if [[ "${RUNNER_DEBUG}" ]]; then set -x; fi
           shopt -s extglob
 
-          case "${GITHUB_REF_NAME}" in
+          if [[ "${GITHUB_REF_TYPE}" == 'tag' ]]; then
+            release_version="${GITHUB_REF_NAME}"
+          else
+            release_version='${{ needs.check-version.outputs.version }}'
+          fi
+
+          case "${release_version}" in
             +([0-9]).+([0-9]).+([0-9]) )
               echo 'validTag=true' >> $GITHUB_OUTPUT
               echo 'prerelease=false' >> $GITHUB_OUTPUT
-              echo "version=${GITHUB_REF_NAME}" >> $GITHUB_OUTPUT
+              echo "version=${release_version}" >> $GITHUB_OUTPUT
               ;;
             +([0-9]).+([0-9]).+([0-9])-@(beta|rc)*([0-9]) )
               echo 'validTag=true' >> $GITHUB_OUTPUT
               echo 'prerelease=true' >> $GITHUB_OUTPUT
-              echo "version=${GITHUB_REF_NAME}" >> $GITHUB_OUTPUT
+              echo "version=${release_version}" >> $GITHUB_OUTPUT
               ;;
             *) echo 'validTag=false' >> $GITHUB_OUTPUT ;;
           esac
@@ -99,6 +136,18 @@ jobs:
           for file in ${{ github.workspace }}/@(*.exe|*.deb|*.ddeb|*.pkg|*.tar.xz|*.zip); do
             echo "    ${file##*/}: $(sha256sum "${file}" | cut -d " " -f 1)" >> ${{ github.workspace }}/CHECKSUMS.txt
           done
+
+      - name: Create Version Tag 🏷️
+        if: fromJSON(steps.check.outputs.validTag) && github.ref_type != 'tag'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          : Create Version Tag 🏷️
+          if [[ "${RUNNER_DEBUG}" ]]; then set -x; fi
+
+          gh api "repos/${GITHUB_REPOSITORY}/git/refs" \
+            -f ref="refs/tags/${{ steps.check.outputs.version }}" \
+            -f sha="${GITHUB_SHA}"
 
       - name: Create Release 🛫
         if: fromJSON(steps.check.outputs.validTag)

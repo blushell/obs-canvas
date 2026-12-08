@@ -88,21 +88,13 @@ The macOS installer isn't signed by Apple, so the first time you open it, right-
 Every push to `main` builds the plugin for Windows, macOS and Linux against OBS 33. The files are
 attached to the workflow run under **Artifacts**.
 
-To make a release:
+To make a release, change `"version"` in `buildspec.json` (for example to `1.0.1`) and push to `main`.
+When all three builds pass, the workflow tags that commit `1.0.1` and creates a **draft** release
+with all the files. Check it on the Releases page and click **Publish release**. Pushes that don't
+change the version just build.
 
-1. Update `"version"` in `buildspec.json` (for example `1.0.1`) and push it.
-2. Push a tag with the same number:
-
-   ```
-   git tag 1.0.1
-   git push origin 1.0.1
-   ```
-
-3. When the workflow finishes, a **draft** release with all six files is waiting on the Releases page.
-   Check it and click **Publish release**.
-
-Tags must look like `1.0.1` (or `1.0.1-beta1` / `1.0.1-rc1` for a pre-release); other tags and normal
-pushes don't create a release.
+Versions must look like `1.0.1` (or `1.0.1-beta1` / `1.0.1-rc1` for a pre-release). Pushing a tag
+yourself (`git tag 1.0.1 && git push origin 1.0.1`) also still makes a release.
 
 ### Locally (Windows)
 
