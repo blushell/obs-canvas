@@ -1,4 +1,4 @@
-autoload -Uz log_error log_status log_info mkcd
+autoload -Uz log_error log_status log_info log_warning mkcd
 
 if (( ! ${+project_root} )) {
   log_error "'project_root' not set. Please set before running ${0}."
@@ -35,7 +35,20 @@ if (( ! (${skips[(Ie)all]} + ${skips[(Ie)deps]}) )) {
     sudo apt-get install ${apt_args} gcc-${${target##*-}//_/-}-linux-gnu g++-${${target##*-}//_/-}-linux-gnu
   }
 
-  sudo add-apt-repository --yes ppa:obsproject/obs-studio
+  # Adding the PPA asks Launchpad for details, which occasionally drops the connection
+  # (IncompleteRead). Retry a few times before giving up.
+  local -i attempt
+  for attempt in {1..5}; do
+    if sudo add-apt-repository --yes ppa:obsproject/obs-studio; then
+      break
+    fi
+    if (( attempt == 5 )); then
+      log_error "Could not add ppa:obsproject/obs-studio after ${attempt} attempts."
+      return 2
+    fi
+    log_warning "Adding ppa:obsproject/obs-studio failed (attempt ${attempt}/5), retrying in $(( attempt * 10 ))s..."
+    sleep $(( attempt * 10 ))
+  done
   sudo apt update
 
   sudo apt-get install ${apt_args} \
