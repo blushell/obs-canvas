@@ -86,7 +86,7 @@ public:
 	void SetStudioModeChecked(bool on);
 	// Shows the Vertical / Multistream buttons when those plugins are loaded.
 	void UpdatePluginButtons();
-	// Re-applies colours and icons after an OBS theme change.
+	// Re-applies colours after an OBS theme change.
 	void ThemeChanged() { ApplyPillStyle(); }
 
 private slots:
@@ -135,6 +135,5 @@ private:
 	bool AskForName(const QString &title, QString &name, const QString &ignoreId = QString());
 	bool NameInUse(const QString &name, const QString &ignoreId) const;
 	void ApplyPillStyle();
-	void UpdateButtonIcons();
 	void OpenPluginSettings(const char *dockId);
 };

@@ -34,8 +34,8 @@ with this program. If not, see <https://www.gnu.org/licenses/>
 #include <QDockWidget>
 #include <QAbstractButton>
 #include <QEvent>
-#include <QFile>
 #include <QFrame>
+#include <QHash>
 #include <QPainter>
 #include <QPixmap>
 #include <QInputDialog>
@@ -50,6 +50,9 @@ with this program. If not, see <https://www.gnu.org/licenses/>
 
 static const char *LIVE_ID = "live";
 static const char *BUILD_ID = "build";
+
+// Size of the emoji drawn on each tab, in logical pixels.
+static const int kTabEmojiSize = 20;
 
 static inline QString T(const char *key)
 {
@@ -126,6 +129,7 @@ LayoutTabs::LayoutTabs(QMainWindow *mainWindow) : QObject(mainWindow), main(main
 	tabBar->setDrawBase(false);
 	tabBar->setElideMode(Qt::ElideNone);
 	tabBar->setUsesScrollButtons(false);
+	tabBar->setIconSize(QSize(kTabEmojiSize, kTabEmojiSize));
 	tabBar->setContextMenuPolicy(Qt::CustomContextMenu);
 
 	toolBar = new LayoutToolBar(tabBar, main);
@@ -151,15 +155,17 @@ LayoutTabs::LayoutTabs(QMainWindow *mainWindow) : QObject(mainWindow), main(main
 	// hidden unless that plugin's dock exists (see UpdatePluginButtons).
 	verticalButton = new QToolButton(toolBar);
 	verticalButton->setObjectName(QStringLiteral("CanvasDocksVerticalButton"));
+	verticalButton->setText(QString::fromUtf8("\xF0\x9F\x93\xB1")); // 📱
 	verticalButton->setToolTip(T("VerticalSettings"));
-	verticalButton->setToolButtonStyle(Qt::ToolButtonIconOnly);
+	verticalButton->setToolButtonStyle(Qt::ToolButtonTextOnly);
 	connect(verticalButton, &QToolButton::clicked, this, [this] { OpenPluginSettings(VERTICAL_DOCK_ID); });
 	verticalAction = toolBar->addWidget(verticalButton);
 
 	multistreamButton = new QToolButton(toolBar);
 	multistreamButton->setObjectName(QStringLiteral("CanvasDocksMultistreamButton"));
+	multistreamButton->setText(QString::fromUtf8("\xF0\x9F\x8C\x90")); // 🌐
 	multistreamButton->setToolTip(T("MultistreamSettings"));
-	multistreamButton->setToolButtonStyle(Qt::ToolButtonIconOnly);
+	multistreamButton->setToolButtonStyle(Qt::ToolButtonTextOnly);
 	connect(multistreamButton, &QToolButton::clicked, this, [this] { OpenPluginSettings(MULTISTREAM_DOCK_ID); });
 	multistreamAction = toolBar->addWidget(multistreamButton);
 
@@ -185,9 +191,9 @@ LayoutTabs::LayoutTabs(QMainWindow *mainWindow) : QObject(mainWindow), main(main
 
 	settingsButton = new QToolButton(toolBar);
 	settingsButton->setObjectName(QStringLiteral("CanvasDocksSettingsButton"));
-	settingsButton->setText(T("Settings"));
+	settingsButton->setText(QString::fromUtf8("\xE2\x9A\x99\xEF\xB8\x8F ") + T("Settings")); // ⚙️
 	settingsButton->setToolTip(T("Settings"));
-	settingsButton->setToolButtonStyle(Qt::ToolButtonTextBesideIcon);
+	settingsButton->setToolButtonStyle(Qt::ToolButtonTextOnly);
 	connect(settingsButton, &QToolButton::clicked, this, [this] {
 		// Same as File > Settings in OBS.
 		QMetaObject::invokeMethod(main, "on_action_Settings_triggered", Qt::QueuedConnection);
@@ -252,6 +258,71 @@ int LayoutTabs::AddTabToBar(const LayoutTab &tab, int index)
 	return i;
 }
 
+// Renders an emoji as a crisp icon. Tab text can only have one size, so the emoji
+// is shown as the tab's icon to make it bigger than the (bold) label.
+static QIcon EmojiIcon(const QString &emoji)
+{
+	static QHash<QString, QIcon> cache;
+	auto cached = cache.constFind(emoji);
+	if (cached != cache.constEnd())
+		return cached.value();
+
+	QIcon icon;
+	for (int scale : {1, 2, 3}) {
+		const int px = kTabEmojiSize * scale;
+		QPixmap pixmap(px, px);
+		pixmap.fill(Qt::transparent);
+		QPainter painter(&pixmap);
+		painter.setRenderHint(QPainter::Antialiasing);
+		painter.setRenderHint(QPainter::TextAntialiasing);
+		QFont font = painter.font();
+		font.setPixelSize(int(px * 0.82));
+		painter.setFont(font);
+		painter.setPen(QApplication::palette().color(QPalette::WindowText));
+		painter.drawText(QRect(0, 0, px, px), Qt::AlignCenter, emoji);
+		painter.end();
+		pixmap.setDevicePixelRatio(scale);
+		icon.addPixmap(pixmap);
+	}
+	cache.insert(emoji, icon);
+	return icon;
+}
+
+// Splits a leading emoji (e.g. "📱 Vertical") off a tab name.
+static void SplitLeadingEmoji(const QString &name, QString &emoji, QString &label)
+{
+	emoji.clear();
+	label = name;
+	if (name.isEmpty())
+		return;
+
+	const char32_t first = QStringView(name).toUcs4().value(0);
+	const auto category = QChar::category(first);
+	if (first < 0x2100 || (category != QChar::Symbol_Other && category != QChar::Symbol_Math))
+		return;
+
+	// Take the whole first symbol, including variation selectors / joiners / modifiers.
+	int end = QChar::requiresSurrogates(first) ? 2 : 1;
+	while (end < name.size()) {
+		const char16_t c = name.at(end).unicode();
+		if (c == 0xFE0F || c == 0x200D || c == 0x20E3) {
+			end++;
+			if (c == 0x200D && end < name.size()) // joined emoji: take the next symbol too
+				end += QChar::isHighSurrogate(name.at(end).unicode()) ? 2 : 1;
+		} else if (QChar::isHighSurrogate(c) && end + 1 < name.size()) {
+			const char32_t next = QChar::surrogateToUcs4(c, name.at(end + 1).unicode());
+			if (next >= 0x1F3FB && next <= 0x1F3FF) // skin tone
+				end += 2;
+			else
+				break;
+		} else {
+			break;
+		}
+	}
+	emoji = name.left(end);
+	label = name.mid(end).trimmed();
+}
+
 void LayoutTabs::UpdateTabLook(int index)
 {
 	auto it = tabs.find(IdAt(index));
@@ -259,29 +330,21 @@ void LayoutTabs::UpdateTabLook(int index)
 		return;
 	const LayoutTab &tab = it.value();
 
-	if (!tab.builtIn) {
-		tabBar->setTabText(index, tab.name);
-		tabBar->setTabIcon(index, QIcon());
-		tabBar->setTabToolTip(index, tab.name);
-		return;
+	QString emoji, label;
+	if (tab.builtIn) {
+		emoji = BuiltInEmoji(tab.id);
+		label = BuiltInName(tab.id);
+		if (tab.display == TabDisplay::IconOnly)
+			label.clear();
+		else if (tab.display == TabDisplay::TextOnly)
+			emoji.clear();
+	} else {
+		SplitLeadingEmoji(tab.name, emoji, label);
 	}
 
-	QString name = BuiltInName(tab.id);
-	QString emoji = BuiltInEmoji(tab.id);
-	tabBar->setTabToolTip(index, name);
-	tabBar->setTabIcon(index, QIcon());
-	// The emoji is part of the text so it renders sharp and in colour.
-	switch (tab.display) {
-	case TabDisplay::IconOnly:
-		tabBar->setTabText(index, emoji);
-		break;
-	case TabDisplay::TextOnly:
-		tabBar->setTabText(index, name);
-		break;
-	default:
-		tabBar->setTabText(index, emoji + QStringLiteral(" ") + name);
-		break;
-	}
+	tabBar->setTabToolTip(index, tab.builtIn ? BuiltInName(tab.id) : tab.name);
+	tabBar->setTabIcon(index, emoji.isEmpty() ? QIcon() : EmojiIcon(emoji));
+	tabBar->setTabText(index, label);
 }
 
 // Builds the pill style from the current theme's palette: the selected pill
@@ -308,7 +371,7 @@ void LayoutTabs::ApplyPillStyle()
 	QString tabs = QStringLiteral("QTabBar { background: transparent; border: none; }"
 				      "QTabBar::tab {"
 				      "  background: %1; color: %2; border: none; border-radius: 5px;"
-				      "  min-width: 0px; margin: 4px 4px;"
+				      "  min-width: 0px; margin: 4px 4px; font-weight: bold;"
 				      "}"
 				      "QTabBar::tab:top, QTabBar::tab:bottom { height: 32px; padding: 0px 16px; }"
 				      "QTabBar::tab:left, QTabBar::tab:right { width: 32px; padding: 16px 0px; }"
@@ -361,72 +424,6 @@ void LayoutTabs::ApplyPillStyle()
 				       .arg(Css(Mix(bg, fg, 0.22)));
 		if (line != divider->styleSheet())
 			divider->setStyleSheet(line);
-	}
-
-	UpdateButtonIcons();
-}
-
-// Loads one of OBS's own theme icons (theme:Dark/... or theme:Light/...),
-// falling back to OBS's built-in resource when the theme path isn't there.
-static QIcon ObsThemeIcon(const QString &path, const QString &fallback)
-{
-	QString themed =
-		QStringLiteral("theme:%1/%2")
-			.arg(obs_frontend_is_theme_dark() ? QStringLiteral("Dark") : QStringLiteral("Light"), path);
-	if (QFile::exists(themed))
-		return QIcon(themed);
-	return QIcon(fallback);
-}
-
-// OBS has no portrait / phone icon, so draw one in the same solid style as its
-// icons, in the theme's text colour.
-static QIcon PhoneIcon(const QColor &color)
-{
-	QIcon icon;
-	for (int size : {16, 24, 32, 48, 64}) {
-		QPixmap pixmap(size, size);
-		pixmap.fill(Qt::transparent);
-		QPainter p(&pixmap);
-		p.setRenderHint(QPainter::Antialiasing);
-		const qreal stroke = size * 0.11;
-		const qreal w = size * 0.56;
-		const qreal h = size * 0.88;
-		QRectF body((size - w) / 2.0, (size - h) / 2.0, w, h);
-		body.adjust(stroke / 2, stroke / 2, -stroke / 2, -stroke / 2);
-		p.setPen(QPen(color, stroke));
-		p.setBrush(Qt::NoBrush);
-		p.drawRoundedRect(body, size * 0.10, size * 0.10);
-		// Home indicator near the bottom.
-		p.setPen(QPen(color, stroke * 0.9, Qt::SolidLine, Qt::RoundCap));
-		qreal y = body.bottom() - size * 0.13;
-		p.drawLine(QPointF(size / 2.0 - size * 0.08, y), QPointF(size / 2.0 + size * 0.08, y));
-		p.end();
-		icon.addPixmap(pixmap);
-	}
-	return icon;
-}
-
-void LayoutTabs::UpdateButtonIcons()
-{
-	const QSize iconSize(18, 18);
-	// Same colour OBS uses for its own icons (#fefefe in dark themes, #202020 in light).
-	QColor iconColor = obs_frontend_is_theme_dark() ? QColor(0xfe, 0xfe, 0xfe) : QColor(0x20, 0x20, 0x20);
-
-	if (settingsButton) {
-		settingsButton->setIcon(ObsThemeIcon(QStringLiteral("settings/general.svg"),
-						     QStringLiteral(":/settings/images/settings/general.svg")));
-		settingsButton->setIconSize(QSize(14, 14));
-	}
-	if (multistreamButton) {
-		multistreamButton->setIcon(ObsThemeIcon(QStringLiteral("sources/globe.svg"),
-							QStringLiteral(":/res/images/sources/globe.svg")));
-		// OBS's globe fills its whole canvas while the gear has a margin, so draw it
-		// smaller to match the gear's visual size.
-		multistreamButton->setIconSize(QSize(16, 16));
-	}
-	if (verticalButton) {
-		verticalButton->setIcon(PhoneIcon(iconColor));
-		verticalButton->setIconSize(iconSize);
 	}
 }
 
