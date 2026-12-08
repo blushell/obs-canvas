@@ -22,6 +22,7 @@ with this program. If not, see <https://www.gnu.org/licenses/>
 #include "source-docks.hpp"
 
 #include "docks/filters-dock.hpp"
+#include "docks/live-scenes-dock.hpp"
 #include "docks/properties-dock.hpp"
 #include "docks/transform-dock.hpp"
 
@@ -35,6 +36,7 @@ with this program. If not, see <https://www.gnu.org/licenses/>
 PropertiesDock *properties_dock = nullptr;
 FiltersDock *filters_dock = nullptr;
 TransformDock *transform_dock = nullptr;
+LiveScenesDock *live_scenes_dock = nullptr;
 
 void CreateSourceDocks(QMainWindow *main)
 {
@@ -48,6 +50,13 @@ void CreateSourceDocks(QMainWindow *main)
 	if (!obs_frontend_add_dock_by_id(FILTERS_DOCK_ID, obs_module_text("FiltersDock"), filters_dock)) {
 		delete filters_dock;
 		filters_dock = nullptr;
+	}
+
+	live_scenes_dock = new LiveScenesDock(main);
+	if (!obs_frontend_add_dock_by_id(FAVOURITE_SCENES_DOCK_ID, obs_module_text("FavouriteScenesDock"),
+					 live_scenes_dock)) {
+		delete live_scenes_dock;
+		live_scenes_dock = nullptr;
 	}
 
 	transform_dock = new TransformDock(main);
@@ -70,12 +79,23 @@ static void SendCurrentScene()
 	obs_source_release(scene);
 }
 
+// Highlights the current scene in the Favourite Scenes list.
+static void UpdateFavouriteScenes()
+{
+	if (live_scenes_dock)
+		QMetaObject::invokeMethod(live_scenes_dock, "MainSceneChanged", Qt::QueuedConnection);
+}
+
 void SourceDocksFrontendEvent(enum obs_frontend_event event)
 {
 	switch (event) {
+	case OBS_FRONTEND_EVENT_SCENE_CHANGED:
+		UpdateFavouriteScenes();
+		break;
 	case OBS_FRONTEND_EVENT_FINISHED_LOADING:
 	case OBS_FRONTEND_EVENT_SCENE_COLLECTION_CHANGED:
 		SendCurrentScene();
+		UpdateFavouriteScenes();
 		break;
 	case OBS_FRONTEND_EVENT_SCRIPTING_SHUTDOWN:
 	case OBS_FRONTEND_EVENT_EXIT:
@@ -113,6 +133,27 @@ void ShowSourceDocksForBuild(QMainWindow *main)
 		main->tabifyDockWidget(props, transform);
 	if (props)
 		props->raise();
+}
+
+void ShowFavouriteScenesForLive(QMainWindow *main)
+{
+	QDockWidget *fav = FindDock(main, FAVOURITE_SCENES_DOCK_ID);
+	if (!fav)
+		return;
+	fav->setFloating(false);
+	// Put it right next to the Scenes dock when that's visible.
+	QDockWidget *scenes = main->findChild<QDockWidget *>(QStringLiteral("scenesDock"));
+	if (scenes && scenes->isVisible() && !scenes->isFloating())
+		main->splitDockWidget(scenes, fav, Qt::Horizontal);
+	else if (main->dockWidgetArea(fav) != Qt::BottomDockWidgetArea)
+		main->addDockWidget(Qt::BottomDockWidgetArea, fav);
+	fav->setVisible(true);
+}
+
+void HideFavouriteScenes(QMainWindow *main)
+{
+	if (QDockWidget *fav = FindDock(main, FAVOURITE_SCENES_DOCK_ID))
+		fav->setVisible(false);
 }
 
 void HideSourceDocks(QMainWindow *main)

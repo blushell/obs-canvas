@@ -699,7 +699,7 @@ void LayoutTabs::ApplyLayout(const QString &id)
 // and the main canvas dock
 // and leave docks from other plugins and custom browser docks where they are.
 //   Build: every standard OBS dock visible plus Properties, Transform and Filters.
-//   Live:  scenes, audio mixer and controls; sources and transitions hidden.
+//   Live:  scenes, Favourite Scenes, audio mixer and controls; sources and transitions hidden.
 void LayoutTabs::ApplyDefault(const QString &id)
 {
 	struct DockRule {
@@ -734,10 +734,13 @@ void LayoutTabs::ApplyDefault(const QString &id)
 	ShowMainCanvasDock(main);
 
 	// Properties, Transform and Filters are for building scenes.
-	if (live)
+	if (live) {
 		HideSourceDocks(main);
-	else
+		ShowFavouriteScenesForLive(main);
+	} else {
+		HideFavouriteScenes(main);
 		ShowSourceDocksForBuild(main);
+	}
 }
 
 void LayoutTabs::FixMaximizedGeometry()

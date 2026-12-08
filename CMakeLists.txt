@@ -54,6 +54,8 @@ target_sources(
     src/docks/properties-dock.hpp
     src/docks/filters-dock.cpp
     src/docks/filters-dock.hpp
+    src/docks/live-scenes-dock.cpp
+    src/docks/live-scenes-dock.hpp
     src/docks/transform-dock.cpp
     src/docks/transform-dock.hpp
     src/dialogs/name-dialog.cpp

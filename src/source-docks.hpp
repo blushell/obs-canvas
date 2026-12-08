@@ -28,8 +28,9 @@ with this program. If not, see <https://www.gnu.org/licenses/>
 #define PROPERTIES_DOCK_ID "CanvasDocksProperties"
 #define FILTERS_DOCK_ID "CanvasDocksFilters"
 #define TRANSFORM_DOCK_ID "CanvasDocksTransform"
+#define FAVOURITE_SCENES_DOCK_ID "CanvasDocksFavouriteScenes"
 
-// Creates the three docks. Call from obs_module_load.
+// Creates the Properties, Filters, Transform and Favourite Scenes docks. Call from obs_module_load.
 void CreateSourceDocks(QMainWindow *main);
 
 // Forward OBS frontend events the docks need (scene / collection changes, exit).
@@ -38,6 +39,10 @@ void SourceDocksFrontendEvent(enum obs_frontend_event event);
 // Places the docks for the built-in Build layout: Properties and Transform
 // tabbed together on the right, Filters below them.
 void ShowSourceDocksForBuild(QMainWindow *main);
+
+// Favourite Scenes: shown next to the Scenes dock in Live, hidden in Build.
+void ShowFavouriteScenesForLive(QMainWindow *main);
+void HideFavouriteScenes(QMainWindow *main);
 
 // Hides the docks (built-in Live layout).
 void HideSourceDocks(QMainWindow *main);
