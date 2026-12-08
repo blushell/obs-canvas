@@ -32,6 +32,12 @@ if(ENABLE_QT)
     ${CMAKE_PROJECT_NAME}
     PROPERTIES AUTOMOC ON AUTOUIC ON AUTORCC ON
   )
+  if(OS_MACOS)
+    # Xcode 26 exports several *_DEPLOYMENT_TARGET variables to build scripts, which makes
+    # the compiler call AUTOMOC uses to read predefined macros fail ("conflicting deployment
+    # targets"). The plugin doesn't rely on those predefines, so skip that step on macOS.
+    set_target_properties(${CMAKE_PROJECT_NAME} PROPERTIES AUTOMOC_COMPILER_PREDEFINES OFF)
+  endif()
 endif()
 
 target_sources(
