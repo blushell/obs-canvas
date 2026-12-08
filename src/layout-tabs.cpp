@@ -166,7 +166,7 @@ LayoutTabs::LayoutTabs(QMainWindow *mainWindow) : QObject(mainWindow), main(main
 	// Divider line between the plugin buttons and studio mode / settings.
 	divider = new QFrame(toolBar);
 	divider->setObjectName(QStringLiteral("CanvasDocksDivider"));
-	divider->setFixedSize(13, 24);
+	divider->setFixedSize(13, 40);
 	dividerAction = toolBar->addWidget(divider);
 
 	verticalAction->setVisible(false);
@@ -185,8 +185,9 @@ LayoutTabs::LayoutTabs(QMainWindow *mainWindow) : QObject(mainWindow), main(main
 
 	settingsButton = new QToolButton(toolBar);
 	settingsButton->setObjectName(QStringLiteral("CanvasDocksSettingsButton"));
+	settingsButton->setText(T("Settings"));
 	settingsButton->setToolTip(T("Settings"));
-	settingsButton->setToolButtonStyle(Qt::ToolButtonIconOnly);
+	settingsButton->setToolButtonStyle(Qt::ToolButtonTextBesideIcon);
 	connect(settingsButton, &QToolButton::clicked, this, [this] {
 		// Same as File > Settings in OBS.
 		QMetaObject::invokeMethod(main, "on_action_Settings_triggered", Qt::QueuedConnection);
@@ -297,79 +298,69 @@ void LayoutTabs::ApplyPillStyle()
 	QColor hl = pal.color(QPalette::Highlight);
 	QColor hlText = pal.color(QPalette::HighlightedText);
 
-	QString pills = QStringLiteral("QTabBar { background: transparent; border: none; }"
-				       "QTabBar::tab {"
-				       "  background: %1; color: %2; border: 1px solid %3; border-radius: 13px;"
-				       "  min-width: 0px; margin: 3px 3px;"
-				       "}"
-				       "QTabBar::tab:top, QTabBar::tab:bottom { height: 24px; padding: 0px 13px; }"
-				       "QTabBar::tab:left, QTabBar::tab:right { width: 24px; padding: 13px 0px; }"
-				       "QTabBar::tab:hover { background: %4; border-color: %5; color: %6; }"
-				       "QTabBar::tab:selected { background: %7; border-color: %8; color: %9; }"
-				       "QTabBar::tab:selected:hover { background: %10; }")
-				.arg(Css(Mix(bg, fg, 0.09)), Css(Mix(bg, fg, 0.80)), Css(Mix(bg, fg, 0.17)),
-				     Css(Mix(bg, fg, 0.16)), Css(Mix(bg, fg, 0.30)), Css(fg), Css(hl),
-				     Css(hl.lighter(125)), Css(hlText))
-				.arg(Css(hl.lighter(112)));
+	// Look modelled on Aitum Stream Suite's toolbar: filled, rounded rectangles with
+	// no border, the selected layout in the theme's highlight colour.
+	const QString button = Css(Mix(bg, fg, 0.12));
+	const QString buttonHover = Css(Mix(bg, fg, 0.18));
+	const QString buttonPressed = Css(Mix(bg, fg, 0.24));
+	const QString text = Css(Mix(bg, fg, 0.92));
 
-	if (pills != lastPillStyle) {
-		lastPillStyle = pills;
-		tabBar->setStyleSheet(pills);
+	QString tabs = QStringLiteral("QTabBar { background: transparent; border: none; }"
+				      "QTabBar::tab {"
+				      "  background: %1; color: %2; border: none; border-radius: 5px;"
+				      "  min-width: 0px; margin: 4px 4px;"
+				      "}"
+				      "QTabBar::tab:top, QTabBar::tab:bottom { height: 32px; padding: 0px 16px; }"
+				      "QTabBar::tab:left, QTabBar::tab:right { width: 32px; padding: 16px 0px; }"
+				      "QTabBar::tab:hover { background: %3; color: %4; }"
+				      "QTabBar::tab:selected { background: %5; color: %6; }"
+				      "QTabBar::tab:selected:hover { background: %7; }")
+			       .arg(button, text, buttonHover, Css(fg), Css(hl), Css(hlText), Css(hl.lighter(112)));
+
+	if (tabs != lastPillStyle) {
+		lastPillStyle = tabs;
+		tabBar->setStyleSheet(tabs);
 	}
 
-	if (addButton) {
-		QString add = QStringLiteral("QToolButton {"
-					     "  background: %7; color: %1; border: 1px solid %2;"
-					     "  border-radius: 13px; padding: 0px; margin: 3px;"
-					     "  min-width: 24px; max-width: 24px; min-height: 24px; max-height: 24px;"
-					     "  font-size: 15px;"
-					     "}"
-					     "QToolButton:hover { background: %3; border: 1px solid %4; color: %5; }"
-					     "QToolButton:pressed { background: %6; }")
-				      .arg(Css(Mix(bg, fg, 0.75)), Css(Mix(bg, fg, 0.17)), Css(Mix(bg, fg, 0.16)),
-					   Css(hl.lighter(125)), Css(fg), Css(Mix(bg, fg, 0.20)),
-					   Css(Mix(bg, fg, 0.09)));
-		if (add != addButton->styleSheet())
-			addButton->setStyleSheet(add);
+	// Square buttons: "+" and the Vertical / Multistream settings buttons.
+	QString square = QStringLiteral("QToolButton {"
+					"  background: %1; color: %2; border: none; border-radius: 5px;"
+					"  padding: 0px; margin: 4px;"
+					"  min-width: 32px; max-width: 32px; min-height: 32px; max-height: 32px;"
+					"  font-size: 16px;"
+					"}"
+					"QToolButton:hover { background: %3; color: %4; }"
+					"QToolButton:pressed { background: %5; }")
+				 .arg(button, text, buttonHover, Css(fg), buttonPressed);
+	for (QWidget *widget : {addButton.data(), static_cast<QWidget *>(verticalButton.data()),
+				static_cast<QWidget *>(multistreamButton.data())}) {
+		if (widget && square != widget->styleSheet())
+			widget->setStyleSheet(square);
 	}
 
-	// Settings and plugin buttons are plain icons; a soft circle shows on hover.
-	QString iconStyle = QStringLiteral("QToolButton {"
-					   "  background: transparent; border: none; border-radius: 14px;"
-					   "  padding: 0px; margin: 2px;"
-					   "  min-width: 28px; max-width: 28px; min-height: 28px; max-height: 28px;"
-					   "}"
-					   "QToolButton:hover { background: %1; }"
-					   "QToolButton:pressed { background: %2; }")
-				    .arg(Css(Mix(bg, fg, 0.14)), Css(Mix(bg, fg, 0.22)));
-	for (QToolButton *button : {settingsButton.data(), verticalButton.data(), multistreamButton.data()}) {
-		if (button && iconStyle != button->styleSheet())
-			button->setStyleSheet(iconStyle);
+	// Labelled buttons: Studio Mode (checkable) and Settings.
+	QString labelled = QStringLiteral("QToolButton {"
+					  "  background: %1; color: %2; border: none; border-radius: 5px;"
+					  "  padding: 0px 14px; margin: 4px;"
+					  "  min-height: 32px; max-height: 32px;"
+					  "}"
+					  "QToolButton:hover { background: %3; color: %4; }"
+					  "QToolButton:pressed { background: %5; }"
+					  "QToolButton:checked { background: %6; color: %7; }"
+					  "QToolButton:checked:hover { background: %8; }")
+				   .arg(button, text, buttonHover, Css(fg), buttonPressed, Css(hl), Css(hlText),
+					Css(hl.lighter(112)));
+	for (QToolButton *widget : {studioButton.data(), settingsButton.data()}) {
+		if (widget && labelled != widget->styleSheet())
+			widget->setStyleSheet(labelled);
 	}
 
 	if (divider) {
 		QString line = QStringLiteral("QFrame#CanvasDocksDivider { background: transparent; border: none;"
-					      " border-left: 1px solid %1; margin: 2px 6px; }")
-				       .arg(Css(Mix(bg, fg, 0.28)));
+					      " border-left: 1px solid %1; margin: 8px 6px; }")
+				       .arg(Css(Mix(bg, fg, 0.22)));
 		if (line != divider->styleSheet())
 			divider->setStyleSheet(line);
-	}
-
-	if (studioButton) {
-		QString studio =
-			QStringLiteral("QToolButton {"
-				       "  background: %1; color: %2; border: 1px solid %3;"
-				       "  border-radius: 13px; padding: 0px 13px; margin: 3px;"
-				       "  min-height: 24px; max-height: 24px;"
-				       "}"
-				       "QToolButton:hover { background: %4; border-color: %5; color: %6; }"
-				       "QToolButton:checked { background: %7; border-color: %8; color: %9; }")
-				.arg(Css(Mix(bg, fg, 0.09)), Css(Mix(bg, fg, 0.80)), Css(Mix(bg, fg, 0.17)),
-				     Css(Mix(bg, fg, 0.16)), Css(Mix(bg, fg, 0.30)), Css(fg), Css(hl),
-				     Css(hl.lighter(125)), Css(hlText)) +
-			QStringLiteral("QToolButton:checked:hover { background: %1; }").arg(Css(hl.lighter(112)));
-		if (studio != studioButton->styleSheet())
-			studioButton->setStyleSheet(studio);
 	}
 
 	UpdateButtonIcons();
@@ -424,7 +415,7 @@ void LayoutTabs::UpdateButtonIcons()
 	if (settingsButton) {
 		settingsButton->setIcon(ObsThemeIcon(QStringLiteral("settings/general.svg"),
 						     QStringLiteral(":/settings/images/settings/general.svg")));
-		settingsButton->setIconSize(iconSize);
+		settingsButton->setIconSize(QSize(14, 14));
 	}
 	if (multistreamButton) {
 		multistreamButton->setIcon(ObsThemeIcon(QStringLiteral("sources/globe.svg"),
