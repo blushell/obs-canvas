@@ -134,7 +134,6 @@ private:
 	void ResetTab(const QString &id);
 	bool AskForName(const QString &title, QString &name, const QString &ignoreId = QString());
 	bool NameInUse(const QString &name, const QString &ignoreId) const;
-	void FixMaximizedGeometry();
 	void ApplyPillStyle();
 	void UpdateButtonIcons();
 	void OpenPluginSettings(const char *dockId);

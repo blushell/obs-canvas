@@ -41,7 +41,6 @@ with this program. If not, see <https://www.gnu.org/licenses/>
 #include <QInputDialog>
 #include <QMenu>
 #include <QMessageBox>
-#include <QScreen>
 #include <QTimer>
 #include <QToolButton>
 #include <QUuid>
@@ -690,7 +689,6 @@ void LayoutTabs::ApplyLayout(const QString &id)
 	}
 	switching = false;
 
-	FixMaximizedGeometry();
 	toolBar->UpdateTabShape();
 	QTimer::singleShot(50, this, [this] { FillCentralWidget(main); });
 }
@@ -741,20 +739,6 @@ void LayoutTabs::ApplyDefault(const QString &id)
 		HideFavouriteScenes(main);
 		ShowSourceDocksForBuild(main);
 	}
-}
-
-void LayoutTabs::FixMaximizedGeometry()
-{
-#ifdef _WIN32
-	// restoreState() can leave a maximized window slightly off-screen on Windows.
-	if (main->isMaximized() && main->screen()) {
-		QRect available = main->screen()->availableGeometry();
-		if (main->geometry() != available) {
-			main->setGeometry(available);
-			main->showMaximized();
-		}
-	}
-#endif
 }
 
 /* ------------------------------------------------------------------------- */
