@@ -79,6 +79,39 @@ static void SendCurrentScene()
 	obs_source_release(scene);
 }
 
+// Puts an emoji in front of OBS's own dock titles, like Aitum Stream Suite does
+// for its docks. OBS's (translated) title is kept; OBS only sets these titles at
+// startup, so this sticks.
+static void AddEmojiToObsDockTitles()
+{
+	auto main = static_cast<QMainWindow *>(obs_frontend_get_main_window());
+	if (!main)
+		return;
+
+	static const struct {
+		const char *dock;
+		const char *emoji;
+	} titles[] = {
+		{"scenesDock", "\xF0\x9F\x8E\xAC"},                  // 🎬
+		{"sourcesDock", "\xF0\x9F\x93\x9A"},                 // 📚
+		{"transitionsDock", "\xF0\x9F\x8E\x9E\xEF\xB8\x8F"}, // 🎞️
+		{"mixerDock", "\xF0\x9F\x94\x8A"},                   // 🔊
+		{"controlsDock", "\xF0\x9F\x8E\x9B\xEF\xB8\x8F"},    // 🎛️
+		{"statsDock", "\xF0\x9F\x93\x8A"},                   // 📊
+	};
+
+	for (const auto &entry : titles) {
+		auto dock = main->findChild<QDockWidget *>(QString::fromUtf8(entry.dock));
+		if (!dock)
+			continue;
+		const QString emoji = QString::fromUtf8(entry.emoji);
+		const QString title = dock->windowTitle();
+		if (title.isEmpty() || title.startsWith(emoji))
+			continue;
+		dock->setWindowTitle(emoji + QStringLiteral(" ") + title);
+	}
+}
+
 // Highlights the current scene in the Favourite Scenes list.
 static void UpdateFavouriteScenes()
 {
@@ -93,6 +126,10 @@ void SourceDocksFrontendEvent(enum obs_frontend_event event)
 		UpdateFavouriteScenes();
 		break;
 	case OBS_FRONTEND_EVENT_FINISHED_LOADING:
+		AddEmojiToObsDockTitles();
+		SendCurrentScene();
+		UpdateFavouriteScenes();
+		break;
 	case OBS_FRONTEND_EVENT_SCENE_COLLECTION_CHANGED:
 		SendCurrentScene();
 		UpdateFavouriteScenes();
