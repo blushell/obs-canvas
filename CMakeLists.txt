@@ -84,5 +84,13 @@ set_target_properties_plugin(${CMAKE_PROJECT_NAME} PROPERTIES OUTPUT_NAME ${_nam
 # OBS 33's plugin manager reads the version and display name from data/manifest.json
 file(READ "${CMAKE_CURRENT_SOURCE_DIR}/buildspec.json" _manifest_buildspec)
 string(JSON _displayName GET ${_manifest_buildspec} displayName)
+if(OS_WINDOWS)
+  set(_os_arch "windows-x64")
+elseif(OS_MACOS)
+  set(_os_arch "macos-universal")
+else()
+  set(_os_arch "linux-${CMAKE_SYSTEM_PROCESSOR}")
+endif()
 configure_file(cmake/manifest.json.in "${CMAKE_CURRENT_BINARY_DIR}/manifest.json" @ONLY)
-install(FILES "${CMAKE_CURRENT_BINARY_DIR}/manifest.json" DESTINATION "${CMAKE_PROJECT_NAME}/data")
+# Puts manifest.json in the plugin's data folder on every platform
+target_add_resource(${CMAKE_PROJECT_NAME} "${CMAKE_CURRENT_BINARY_DIR}/manifest.json")
