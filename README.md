@@ -57,13 +57,52 @@ toolbar area and untick **Layout Tabs**.
 Layouts are saved in `layouts.json` in the plugin's config folder
 (`%APPDATA%\obs-studio\plugin_config\obs-canvas-docks\` on Windows).
 
+## Installing
+
+Download the files for your system from the [Releases](https://github.com/blushell/obs-canvas/releases)
+page. Each platform has an installer and a manual-install archive. Close OBS before installing.
+
+| System | Installer | Manual install |
+| --- | --- | --- |
+| Windows | `…-windows-x64-Installer.exe` | `…-windows-x64.zip` |
+| macOS | `…-macos-universal.pkg` | `…-macos-universal.tar.xz` |
+| Linux (x86_64) | `…-x86_64-linux-gnu.deb` | `…-x86_64-linux-gnu-manual.tar.xz` |
+
+Manual install locations (OBS 33 plugin layout):
+
+- **Windows**: extract the zip into `C:\ProgramData\obs-studio\plugins\`, giving
+  `C:\ProgramData\obs-studio\plugins\obs-canvas-docks\obs-canvas-docks.dll` with the `data` folder next to it.
+- **macOS**: extract the archive and move `obs-canvas-docks.plugin` into
+  `~/Library/Application Support/obs-studio/plugins/`.
+- **Linux**: extract the archive into `~/.local/share/obs-studio/plugins/`, giving
+  `~/.local/share/obs-studio/plugins/obs-canvas-docks/obs-canvas-docks.so` with the `data` folder next to it.
+  The `.deb` installs the plugin system-wide for OBS 33 (`/usr/lib/<arch>/obs-modules/plugins`).
+
+The macOS installer isn't signed by Apple, so the first time you open it, right-click it and choose
+**Open**.
+
 ## Building
 
-### GitHub Actions (recommended)
+### GitHub Actions
 
-Push to `main` (or open a pull request) and the **Build Project** workflow builds the plugin on
-`windows-2022` against OBS 33.0.0. Download the `obs-canvas-docks-…-windows-x64` artifact from the
-workflow run. Pushing a tag like `1.0.0` also creates a draft GitHub release with the zip attached.
+Every push to `main` builds the plugin for Windows, macOS and Linux against OBS 33. The files are
+attached to the workflow run under **Artifacts**.
+
+To make a release:
+
+1. Update `"version"` in `buildspec.json` (for example `1.0.1`) and push it.
+2. Push a tag with the same number:
+
+   ```
+   git tag 1.0.1
+   git push origin 1.0.1
+   ```
+
+3. When the workflow finishes, a **draft** release with all six files is waiting on the Releases page.
+   Check it and click **Publish release**.
+
+Tags must look like `1.0.1` (or `1.0.1-beta1` / `1.0.1-rc1` for a pre-release); other tags and normal
+pushes don't create a release.
 
 ### Locally (Windows)
 
@@ -77,13 +116,6 @@ cmake --install build_x64 --prefix release --config RelWithDebInfo
 
 The first configure downloads the OBS 33.0.0 sources plus the prebuilt OBS dependencies and Qt 6 into
 `.deps`, which takes a while.
-
-### Installing
-
-Copy the `obs-canvas-docks` folder from `release` (or from the downloaded zip) into
-`C:\ProgramData\obs-studio\plugins\`. You should end up with
-`C:\ProgramData\obs-studio\plugins\obs-canvas-docks\obs-canvas-docks.dll` with the `data` folder
-next to it. That is the plugin layout OBS 33 expects; the old `bin\64bit` layout is not used.
 
 ## Credits
 
