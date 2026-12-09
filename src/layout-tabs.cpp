@@ -152,9 +152,18 @@ LayoutTabs::LayoutTabs(QMainWindow *mainWindow) : QObject(mainWindow), main(main
 	}
 
 	// Push the studio mode and settings buttons to the far end of the bar.
-	auto spacer = new QWidget(toolBar);
+	spacer = new QWidget(toolBar);
 	spacer->setSizePolicy(QSizePolicy::Expanding, QSizePolicy::Expanding);
 	toolBar->addWidget(spacer);
+
+	// Current scene name, centred on the toolbar (placed by PositionSceneLabel).
+	sceneLabel = new QLabel(toolBar);
+	sceneLabel->setObjectName(QStringLiteral("CanvasDocksSceneName"));
+	sceneLabel->setAlignment(Qt::AlignCenter);
+	sceneLabel->setAttribute(Qt::WA_TransparentForMouseEvents);
+	sceneLabel->hide();
+	toolBar->installEventFilter(this);
+	spacer->installEventFilter(this);
 
 	// Go Live / End Stream: starts or stops every output in Aitum Multistream
 	// (main stream included). Hidden unless that plugin is loaded.
@@ -197,6 +206,7 @@ LayoutTabs::LayoutTabs(QMainWindow *mainWindow) : QObject(mainWindow), main(main
 	liveTimer = new QTimer(this);
 	liveTimer->setInterval(1000);
 	connect(liveTimer, &QTimer::timeout, this, [this] {
+		UpdateSceneName(); // also catches renamed scenes
 		UpdateGoLiveButton();
 		UpdateBacktrackButton();
 		UpdateStreamDivider();
@@ -519,6 +529,17 @@ void LayoutTabs::ApplyPillStyle()
 		if (frame && line != frame->styleSheet())
 			frame->setStyleSheet(line);
 	}
+
+	if (sceneLabel) {
+		QString scene =
+			QStringLiteral("QLabel#CanvasDocksSceneName { color: %1; font-weight: bold; font-size: 14px;"
+				       " background: transparent; padding: 0px 8px; }")
+				.arg(Css(Mix(bg, fg, 0.92)));
+		if (scene != sceneLabel->styleSheet()) {
+			sceneLabel->setStyleSheet(scene);
+			PositionSceneLabel();
+		}
+	}
 }
 
 // Shows a plugin's settings button only while that plugin's dock exists.
@@ -581,6 +602,9 @@ bool LayoutTabs::eventFilter(QObject *watched, QEvent *event)
 				UpdatePluginButtons();
 			});
 		}
+	if ((watched == toolBar || watched == spacer) &&
+	    (event->type() == QEvent::Resize || event->type() == QEvent::Move || event->type() == QEvent::Show))
+		QTimer::singleShot(0, this, [this] { PositionSceneLabel(); });
 	if (watched == tabBar &&
 	    (event->type() == QEvent::ApplicationPaletteChange || event->type() == QEvent::PaletteChange))
 		QTimer::singleShot(0, this, [this] { ApplyPillStyle(); });
@@ -1107,10 +1131,12 @@ void LayoutTabs::UpdateGoLiveButton()
 	}
 	const int count = static_cast<int>(live.size());
 	liveOutputs = count;
-	QString label = count > 0 ? QString::fromUtf8("\xE2\x8F\xB9\xEF\xB8\x8F ") + T("EndStream") +
-					    QStringLiteral("  \u00B7  ") +
-					    T("LiveCount").arg(count)                     // ⏹️ End Stream · 3 live
-				  : QString::fromUtf8("\xF0\x9F\x94\xB4 ") + T("GoLive"); // 🔴 Go Live
+	const bool starting = startWait && startWait->isActive();
+	QString label = starting    ? QString::fromUtf8("\xF0\x9F\x94\xB4 ") + T("Starting") // 🔴 Starting…
+			: count > 0 ? QString::fromUtf8("\xE2\x8F\xB9\xEF\xB8\x8F ") + T("EndStream") +
+					      QStringLiteral("  \u00B7  ") +
+					      T("LiveCount").arg(count)                     // ⏹️ End Stream · 3 live
+				    : QString::fromUtf8("\xF0\x9F\x94\xB4 ") + T("GoLive"); // 🔴 Go Live
 	QString tip = count > 0 ? T("EndStreamTooltip") + QStringLiteral("\n") + live.join(QStringLiteral(" \u00B7 "))
 				: T("GoLiveTooltip").arg(all.size()) + QStringLiteral("\n") +
 					  all.join(QStringLiteral(" \u00B7 "));
@@ -1132,14 +1158,15 @@ void LayoutTabs::ToggleAllStreams()
 	SetAllStreams(!anyLive);
 }
 
-void LayoutTabs::SetAllStreams(bool start)
+static bool IsMainStreamButton(QAbstractButton *button)
 {
-	const QList<QAbstractButton *> buttons = MultistreamStreamButtons();
-	if (buttons.isEmpty() || exiting)
-		return;
+	return OutputName(button) == T("MainStream");
+}
 
-	// No confirmations: switch OBS's "confirm before starting/stopping" off while
-	// pressing the buttons, so Multistream doesn't ask once per output, then put it back.
+// Presses stream buttons with OBS's "confirm before starting/stopping" switched off,
+// so Multistream doesn't ask once per output; the setting is put back afterwards.
+void LayoutTabs::PressStreamButtons(const QList<QAbstractButton *> &buttons, bool start)
+{
 	config_t *config = obs_frontend_get_user_config();
 	const bool warnStart = config && config_get_bool(config, "BasicWindow", "WarnBeforeStartingStream");
 	const bool warnStop = config && config_get_bool(config, "BasicWindow", "WarnBeforeStoppingStream");
@@ -1147,20 +1174,91 @@ void LayoutTabs::SetAllStreams(bool start)
 		config_set_bool(config, "BasicWindow", "WarnBeforeStartingStream", false);
 		config_set_bool(config, "BasicWindow", "WarnBeforeStoppingStream", false);
 	}
-
 	for (QAbstractButton *button : buttons) {
-		// Going live starts every stopped output; ending stops every running one.
-		if (button->isChecked() != start) {
+		if (button && button->isChecked() != start) {
 			obs_log(LOG_INFO, "%s '%s' from the toolbar", start ? "starting" : "stopping",
 				OutputName(button).toUtf8().constData());
 			button->click();
 		}
 	}
-
 	if (config) {
 		config_set_bool(config, "BasicWindow", "WarnBeforeStartingStream", warnStart);
 		config_set_bool(config, "BasicWindow", "WarnBeforeStoppingStream", warnStop);
 	}
+}
+
+void LayoutTabs::SetAllStreams(bool start)
+{
+	const QList<QAbstractButton *> buttons = MultistreamStreamButtons();
+	if (buttons.isEmpty() || exiting)
+		return;
+
+	QAbstractButton *mainButton = nullptr;
+	QList<QAbstractButton *> others;
+	for (QAbstractButton *button : buttons) {
+		if (!mainButton && IsMainStreamButton(button))
+			mainButton = button;
+		else
+			others.append(button);
+	}
+
+	if (!start) {
+		// Outputs that share the main stream's encoder go first, then the main stream.
+		CancelStartWait();
+		PressStreamButtons(others, false);
+		if (mainButton)
+			PressStreamButtons({mainButton}, false);
+		UpdateGoLiveButton();
+		return;
+	}
+
+	// Outputs set to use the main stream's encoder can only start once the main
+	// stream is live, which takes a few seconds: start it, then wait for it.
+	if (mainButton && !obs_frontend_streaming_active()) {
+		PressStreamButtons({mainButton}, true);
+		if (!startWait) {
+			startWait = new QTimer(this);
+			startWait->setInterval(250);
+			connect(startWait, &QTimer::timeout, this, [this] {
+				startWaitedMs += startWait->interval();
+				if (exiting) {
+					CancelStartWait();
+					return;
+				}
+				if (obs_frontend_streaming_active()) {
+					CancelStartWait();
+					StartRemainingOutputs();
+				} else if (startWaitedMs >= 30000) {
+					obs_log(LOG_WARNING,
+						"main stream didn't start within 30 s; not starting the other outputs");
+					CancelStartWait();
+				}
+			});
+		}
+		startWaitedMs = 0;
+		startWait->start();
+		UpdateGoLiveButton();
+		return;
+	}
+	StartRemainingOutputs();
+}
+
+void LayoutTabs::StartRemainingOutputs()
+{
+	QList<QAbstractButton *> others;
+	for (QAbstractButton *button : MultistreamStreamButtons()) {
+		if (!IsMainStreamButton(button))
+			others.append(button);
+	}
+	PressStreamButtons(others, true);
+	UpdateGoLiveButton();
+}
+
+void LayoutTabs::CancelStartWait()
+{
+	if (startWait)
+		startWait->stop();
+	startWaitedMs = 0;
 	UpdateGoLiveButton();
 }
 
@@ -1341,4 +1439,51 @@ void LayoutTabs::PrepareExit()
 	exiting = true;
 	if (liveTimer)
 		liveTimer->stop();
+}
+
+/* ------------------------------------------------------------------------- */
+/* Current scene name                                                        */
+
+void LayoutTabs::UpdateSceneName()
+{
+	if (exiting || !sceneLabel)
+		return;
+	// Program scene: what viewers see, also in studio mode.
+	QString name;
+	if (obs_source_t *scene = obs_frontend_get_current_scene()) {
+		name = QString::fromUtf8(obs_source_get_name(scene));
+		obs_source_release(scene);
+	}
+	if (name == sceneName)
+		return;
+	sceneName = name;
+	sceneLabel->setToolTip(name.isEmpty() ? QString() : T("CurrentScene").arg(name));
+	PositionSceneLabel();
+}
+
+// Centres the name on the whole toolbar when there's room in the free space;
+// otherwise centres it in the free space, shortened with "…", or hides it.
+void LayoutTabs::PositionSceneLabel()
+{
+	if (!sceneLabel || !spacer)
+		return;
+	const QRect free = spacer->geometry().adjusted(8, 0, -8, 0);
+	if (sceneName.isEmpty() || !spacer->isVisible() || free.width() < 60) {
+		sceneLabel->hide();
+		return;
+	}
+	const QFontMetrics fm(sceneLabel->font());
+	const int padding = 16;
+	const int full = fm.horizontalAdvance(sceneName) + padding;
+	const int width = std::min(full, free.width());
+	const QString text = width < full ? fm.elidedText(sceneName, Qt::ElideRight, width - padding) : sceneName;
+	if (sceneLabel->text() != text)
+		sceneLabel->setText(text);
+
+	int x = (toolBar->width() - width) / 2; // true centre of the toolbar
+	if (x < free.left() || x + width > free.right())
+		x = free.left() + (free.width() - width) / 2; // centre of the free space
+	sceneLabel->setGeometry(x, free.top(), width, free.height());
+	sceneLabel->show();
+	sceneLabel->raise();
 }

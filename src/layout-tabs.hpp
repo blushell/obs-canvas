@@ -26,6 +26,7 @@ with this program. If not, see <https://www.gnu.org/licenses/>
 #include <QByteArray>
 #include <QFrame>
 #include <QHash>
+#include <QLabel>
 #include <QMainWindow>
 #include <QPointer>
 #include <QString>
@@ -95,6 +96,8 @@ public:
 	void ThemeChanged() { ApplyPillStyle(); }
 	// OBS is shutting down: stop following plugin buttons (they're being torn down).
 	void PrepareExit();
+	// Shows the current (program) scene's name in the middle of the toolbar.
+	void UpdateSceneName();
 	// Unregisters the Go Live / End Stream hotkeys (after Save, at exit).
 	void ReleaseHotkeys();
 
@@ -116,6 +119,9 @@ private:
 	QPointer<QToolButton> goLiveButton;
 	QPointer<QToolButton> backtrackButton;
 	QPointer<QFrame> divider;
+	QPointer<QWidget> spacer;    // the free space between the tabs and the buttons
+	QPointer<QLabel> sceneLabel; // floats over the spacer, centred on the toolbar
+	QString sceneName;
 	QPointer<QFrame> streamDivider; // between Go Live / Backtrack and the plugin settings buttons
 	QAction *verticalAction = nullptr;
 	QAction *multistreamAction = nullptr;
@@ -132,6 +138,9 @@ private:
 	int liveCount = -1;
 	// Outputs live, as last seen on the UI thread; read by the hotkeys' thread.
 	std::atomic<int> liveOutputs{0};
+	// Go Live waits for the main stream before starting outputs that share its encoder.
+	QTimer *startWait = nullptr;
+	int startWaitedMs = 0;
 	obs_hotkey_pair_id goLiveHotkey = OBS_INVALID_HOTKEY_PAIR_ID;
 	static bool HotkeyGoLive(void *data, obs_hotkey_pair_id id, obs_hotkey_t *hotkey, bool pressed);
 	static bool HotkeyEndStream(void *data, obs_hotkey_pair_id id, obs_hotkey_t *hotkey, bool pressed);
@@ -171,9 +180,13 @@ private:
 	void ToggleAllStreams();
 	// Starts every stopped output, or stops every running one.
 	void SetAllStreams(bool start);
+	void PressStreamButtons(const QList<QAbstractButton *> &buttons, bool start);
+	void StartRemainingOutputs();
+	void CancelStartWait();
 	// Aitum Vertical's backtrack (always-on replay buffer) switch.
 	QList<QAbstractButton *> BacktrackSwitches() const;
 	void UpdateBacktrackButton();
 	void ToggleBacktrack();
 	void UpdateStreamDivider();
+	void PositionSceneLabel();
 };

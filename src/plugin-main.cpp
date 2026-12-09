@@ -47,9 +47,14 @@ static void frontend_event(enum obs_frontend_event event, void *)
 		layoutTabs->Load();
 		layoutTabs->SetStudioModeChecked(obs_frontend_preview_program_mode_active());
 		layoutTabs->UpdatePluginButtons();
+		layoutTabs->UpdateSceneName();
 		break;
 	case OBS_FRONTEND_EVENT_SCENE_COLLECTION_CHANGED:
 		layoutTabs->UpdatePluginButtons();
+		layoutTabs->UpdateSceneName();
+		break;
+	case OBS_FRONTEND_EVENT_SCENE_CHANGED:
+		layoutTabs->UpdateSceneName();
 		break;
 	case OBS_FRONTEND_EVENT_THEME_CHANGED:
 		layoutTabs->ThemeChanged();
