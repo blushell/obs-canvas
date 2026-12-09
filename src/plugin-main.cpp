@@ -23,6 +23,7 @@ with this program. If not, see <https://www.gnu.org/licenses/>
 #include <QMainWindow>
 #include <QPointer>
 
+#include "connect-docks.hpp"
 #include "layout-tabs.hpp"
 #include "main-canvas.hpp"
 #include "source-docks.hpp"
@@ -36,6 +37,7 @@ static QPointer<LayoutTabs> layoutTabs;
 static void frontend_event(enum obs_frontend_event event, void *)
 {
 	SourceDocksFrontendEvent(event);
+	ConnectDocksFrontendEvent(event);
 
 	if (!layoutTabs)
 		return;
@@ -99,6 +101,7 @@ bool obs_module_load(void)
 	// canvas dock gets its saved position back on every start.
 	SetupMainCanvasDock(mainWindow);
 	CreateSourceDocks(mainWindow);
+	CreateConnectDocks(mainWindow);
 
 	layoutTabs = new LayoutTabs(mainWindow);
 

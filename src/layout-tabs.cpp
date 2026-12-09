@@ -22,6 +22,7 @@ with this program. If not, see <https://www.gnu.org/licenses/>
 
 #include "layout-tabs.hpp"
 #include "main-canvas.hpp"
+#include "connect-docks.hpp"
 #include "source-docks.hpp"
 
 #include <obs-module.h>
@@ -723,9 +724,11 @@ void LayoutTabs::ApplyDefault(const QString &id)
 	if (live) {
 		HideSourceDocks(main);
 		ShowFavouriteScenesForLive(main);
+		ShowConnectDocksForLive(main);
 	} else {
 		HideFavouriteScenes(main);
 		ShowSourceDocksForBuild(main);
+		ShowConnectDocksForBuild(main);
 	}
 }
 

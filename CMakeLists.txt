@@ -50,6 +50,9 @@ target_sources(
     src/main-canvas.hpp
     src/source-docks.cpp
     src/source-docks.hpp
+    src/connect-docks.cpp
+    src/connect-docks.hpp
+    src/utils/browser-panel.hpp
     src/docks/properties-dock.cpp
     src/docks/properties-dock.hpp
     src/docks/filters-dock.cpp
@@ -83,6 +86,14 @@ target_sources(
     src/utils/widgets/visibility-item-widget.cpp
     src/utils/widgets/visibility-item-widget.hpp
 )
+
+# Where the Chat, Activity and Stream Info docks load OBS Connect from. Users can
+# change it from a dock's right-click menu ("Set Server URL..."); for a different
+# default, configure with -DCONNECT_DEFAULT_URL=https://...
+if(NOT DEFINED CONNECT_DEFAULT_URL)
+  set(CONNECT_DEFAULT_URL "https://obs-connect.micheal-jones89.workers.dev")
+endif()
+target_compile_definitions(${CMAKE_PROJECT_NAME} PRIVATE CONNECT_DEFAULT_URL="${CONNECT_DEFAULT_URL}")
 
 # The ported docks include their helpers as <src/...>
 target_include_directories(${CMAKE_PROJECT_NAME} PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}")
