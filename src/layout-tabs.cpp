@@ -165,6 +165,11 @@ LayoutTabs::LayoutTabs(QMainWindow *mainWindow) : QObject(mainWindow), main(main
 	goLiveAction = toolBar->addWidget(goLiveButton);
 	goLiveAction->setVisible(false);
 
+	// Settings > Hotkeys: Go Live / End Stream (the same key on both toggles).
+	goLiveHotkey = obs_hotkey_pair_register_frontend("CanvasDocks.GoLive", obs_module_text("GoLiveHotkey"),
+							 "CanvasDocks.EndStream", obs_module_text("EndStreamHotkey"),
+							 HotkeyGoLive, HotkeyEndStream, this, this);
+
 	// Backtrack on/off for Aitum Vertical: a checkbox with Aitum's backtrack icon.
 	// It sits in a holder widget because Qt gives a toolbar's own child buttons the
 	// toolbar's icon size, which would shrink the wide checkbox + icon image.
@@ -607,6 +612,12 @@ void LayoutTabs::Load()
 		autoSave = obs_data_get_bool(data, "auto_save");
 		mainCanvasPlaced = obs_data_get_bool(data, "main_canvas_placed");
 		backtrackRemembered = obs_data_get_bool(data, "backtrack_on");
+		obs_data_array_t *goLiveKeys = obs_data_get_array(data, "go_live_hotkey");
+		obs_data_array_t *endStreamKeys = obs_data_get_array(data, "end_stream_hotkey");
+		if (goLiveHotkey != OBS_INVALID_HOTKEY_PAIR_ID)
+			obs_hotkey_pair_load(goLiveHotkey, goLiveKeys, endStreamKeys);
+		obs_data_array_release(goLiveKeys);
+		obs_data_array_release(endStreamKeys);
 		backtrackRestorePending = backtrackRemembered;
 		selectId = QString::fromUtf8(obs_data_get_string(data, "current"));
 
@@ -686,6 +697,15 @@ void LayoutTabs::Save()
 	obs_data_set_bool(data, "auto_save", autoSave);
 	obs_data_set_bool(data, "main_canvas_placed", mainCanvasPlaced);
 	obs_data_set_bool(data, "backtrack_on", backtrackRemembered);
+	if (goLiveHotkey != OBS_INVALID_HOTKEY_PAIR_ID) {
+		obs_data_array_t *goLiveKeys = nullptr;
+		obs_data_array_t *endStreamKeys = nullptr;
+		obs_hotkey_pair_save(goLiveHotkey, &goLiveKeys, &endStreamKeys);
+		obs_data_set_array(data, "go_live_hotkey", goLiveKeys);
+		obs_data_set_array(data, "end_stream_hotkey", endStreamKeys);
+		obs_data_array_release(goLiveKeys);
+		obs_data_array_release(endStreamKeys);
+	}
 	obs_data_set_string(data, "current", currentId.toUtf8().constData());
 
 	obs_data_array_t *arr = obs_data_array_create();
@@ -1074,8 +1094,10 @@ void LayoutTabs::UpdateGoLiveButton()
 		return;
 	const QList<QAbstractButton *> buttons = MultistreamStreamButtons();
 	goLiveAction->setVisible(!buttons.isEmpty());
-	if (buttons.isEmpty())
+	if (buttons.isEmpty()) {
+		liveOutputs = 0;
 		return;
+	}
 
 	QStringList live, all;
 	for (QAbstractButton *button : buttons) {
@@ -1084,6 +1106,7 @@ void LayoutTabs::UpdateGoLiveButton()
 			live.append(OutputName(button));
 	}
 	const int count = static_cast<int>(live.size());
+	liveOutputs = count;
 	QString label = count > 0 ? QString::fromUtf8("\xE2\x8F\xB9\xEF\xB8\x8F ") + T("EndStream") +
 					    QStringLiteral("  \u00B7  ") +
 					    T("LiveCount").arg(count)                     // ⏹️ End Stream · 3 live
@@ -1104,10 +1127,16 @@ void LayoutTabs::UpdateGoLiveButton()
 void LayoutTabs::ToggleAllStreams()
 {
 	const QList<QAbstractButton *> buttons = MultistreamStreamButtons();
-	if (buttons.isEmpty())
-		return;
 	const bool anyLive =
 		std::any_of(buttons.begin(), buttons.end(), [](QAbstractButton *b) { return b->isChecked(); });
+	SetAllStreams(!anyLive);
+}
+
+void LayoutTabs::SetAllStreams(bool start)
+{
+	const QList<QAbstractButton *> buttons = MultistreamStreamButtons();
+	if (buttons.isEmpty() || exiting)
+		return;
 
 	// No confirmations: switch OBS's "confirm before starting/stopping" off while
 	// pressing the buttons, so Multistream doesn't ask once per output, then put it back.
@@ -1121,8 +1150,8 @@ void LayoutTabs::ToggleAllStreams()
 
 	for (QAbstractButton *button : buttons) {
 		// Going live starts every stopped output; ending stops every running one.
-		if (button->isChecked() == anyLive) {
-			obs_log(LOG_INFO, "%s '%s' from the toolbar", anyLive ? "stopping" : "starting",
+		if (button->isChecked() != start) {
+			obs_log(LOG_INFO, "%s '%s' from the toolbar", start ? "starting" : "stopping",
 				OutputName(button).toUtf8().constData());
 			button->click();
 		}
@@ -1133,6 +1162,36 @@ void LayoutTabs::ToggleAllStreams()
 		config_set_bool(config, "BasicWindow", "WarnBeforeStoppingStream", warnStop);
 	}
 	UpdateGoLiveButton();
+}
+
+// Hotkeys run on OBS's hotkey thread: decide from the last known state, then do
+// the work on the UI thread. Returning true lets one key bound to both act as a toggle.
+bool LayoutTabs::HotkeyGoLive(void *data, obs_hotkey_pair_id, obs_hotkey_t *, bool pressed)
+{
+	auto self = static_cast<LayoutTabs *>(data);
+	if (!pressed || self->liveOutputs.load() > 0)
+		return false;
+	self->liveOutputs = 1; // until the buttons catch up, so a quick second press ends
+	QMetaObject::invokeMethod(self, [self] { self->SetAllStreams(true); }, Qt::QueuedConnection);
+	return true;
+}
+
+bool LayoutTabs::HotkeyEndStream(void *data, obs_hotkey_pair_id, obs_hotkey_t *, bool pressed)
+{
+	auto self = static_cast<LayoutTabs *>(data);
+	if (!pressed || self->liveOutputs.load() == 0)
+		return false;
+	self->liveOutputs = 0;
+	QMetaObject::invokeMethod(self, [self] { self->SetAllStreams(false); }, Qt::QueuedConnection);
+	return true;
+}
+
+void LayoutTabs::ReleaseHotkeys()
+{
+	if (goLiveHotkey != OBS_INVALID_HOTKEY_PAIR_ID) {
+		obs_hotkey_pair_unregister(goLiveHotkey);
+		goLiveHotkey = OBS_INVALID_HOTKEY_PAIR_ID;
+	}
 }
 
 /* ------------------------------------------------------------------------- */

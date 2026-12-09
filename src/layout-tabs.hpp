@@ -32,6 +32,10 @@ with this program. If not, see <https://www.gnu.org/licenses/>
 #include <QTabBar>
 #include <QTimer>
 #include <QToolBar>
+
+#include <obs.h>
+
+#include <atomic>
 #include <QToolButton>
 
 // Dock ids used by Aitum's Vertical and Multistream plugins.
@@ -73,6 +77,7 @@ class LayoutTabs : public QObject {
 
 public:
 	explicit LayoutTabs(QMainWindow *mainWindow);
+	~LayoutTabs() override { ReleaseHotkeys(); }
 
 	// Reads the saved layouts and fills the tab bar. Call once OBS has finished loading.
 	void Load();
@@ -90,6 +95,8 @@ public:
 	void ThemeChanged() { ApplyPillStyle(); }
 	// OBS is shutting down: stop following plugin buttons (they're being torn down).
 	void PrepareExit();
+	// Unregisters the Go Live / End Stream hotkeys (after Save, at exit).
+	void ReleaseHotkeys();
 
 private slots:
 	void OnCurrentChanged(int index);
@@ -123,6 +130,11 @@ private:
 	bool exiting = false;
 	QTimer *liveTimer = nullptr;
 	int liveCount = -1;
+	// Outputs live, as last seen on the UI thread; read by the hotkeys' thread.
+	std::atomic<int> liveOutputs{0};
+	obs_hotkey_pair_id goLiveHotkey = OBS_INVALID_HOTKEY_PAIR_ID;
+	static bool HotkeyGoLive(void *data, obs_hotkey_pair_id id, obs_hotkey_t *hotkey, bool pressed);
+	static bool HotkeyEndStream(void *data, obs_hotkey_pair_id id, obs_hotkey_t *hotkey, bool pressed);
 	QAction *dividerAction = nullptr;
 	QAction *streamDividerAction = nullptr;
 	bool pluginCheckPending = false;
@@ -157,6 +169,8 @@ private:
 	QList<QAbstractButton *> MultistreamStreamButtons() const;
 	void UpdateGoLiveButton();
 	void ToggleAllStreams();
+	// Starts every stopped output, or stops every running one.
+	void SetAllStreams(bool start);
 	// Aitum Vertical's backtrack (always-on replay buffer) switch.
 	QList<QAbstractButton *> BacktrackSwitches() const;
 	void UpdateBacktrackButton();

@@ -70,6 +70,7 @@ static void frontend_event(enum obs_frontend_event event, void *)
 		// The layout itself was captured in the save callback, which runs
 		// before OBS removes its browser docks. Here we only write the file.
 		layoutTabs->Save();
+		layoutTabs->ReleaseHotkeys();
 		layoutTabs = nullptr;
 		break;
 	default:
