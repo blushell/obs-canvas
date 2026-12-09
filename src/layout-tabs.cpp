@@ -28,6 +28,7 @@ with this program. If not, see <https://www.gnu.org/licenses/>
 #include <obs-module.h>
 #include <obs-frontend-api.h>
 #include <plugin-support.h>
+#include <util/config-file.h>
 #include <util/platform.h>
 
 #include <QAction>
@@ -37,7 +38,10 @@ with this program. If not, see <https://www.gnu.org/licenses/>
 #include <QEvent>
 #include <QFrame>
 #include <QHash>
+#include <QHBoxLayout>
 #include <QPainter>
+#include <QPen>
+#include <QPushButton>
 #include <QPixmap>
 #include <QInputDialog>
 #include <QMenu>
@@ -151,6 +155,48 @@ LayoutTabs::LayoutTabs(QMainWindow *mainWindow) : QObject(mainWindow), main(main
 	auto spacer = new QWidget(toolBar);
 	spacer->setSizePolicy(QSizePolicy::Expanding, QSizePolicy::Expanding);
 	toolBar->addWidget(spacer);
+
+	// Go Live / End Stream: starts or stops every output in Aitum Multistream
+	// (main stream included). Hidden unless that plugin is loaded.
+	goLiveButton = new QToolButton(toolBar);
+	goLiveButton->setObjectName(QStringLiteral("CanvasDocksGoLiveButton"));
+	goLiveButton->setToolButtonStyle(Qt::ToolButtonTextOnly);
+	connect(goLiveButton, &QToolButton::clicked, this, [this] { ToggleAllStreams(); });
+	goLiveAction = toolBar->addWidget(goLiveButton);
+	goLiveAction->setVisible(false);
+
+	// Backtrack on/off for Aitum Vertical: a checkbox with Aitum's backtrack icon.
+	// It sits in a holder widget because Qt gives a toolbar's own child buttons the
+	// toolbar's icon size, which would shrink the wide checkbox + icon image.
+	auto backtrackHolder = new QWidget(toolBar);
+	auto holderLayout = new QHBoxLayout(backtrackHolder);
+	holderLayout->setContentsMargins(0, 0, 0, 0);
+	backtrackButton = new QToolButton(backtrackHolder);
+	backtrackButton->setObjectName(QStringLiteral("CanvasDocksBacktrackButton"));
+	backtrackButton->setCheckable(true);
+	backtrackButton->setToolButtonStyle(Qt::ToolButtonIconOnly);
+	backtrackButton->setIconSize(QSize(44, 22));
+	holderLayout->addWidget(backtrackButton);
+	connect(backtrackButton, &QToolButton::clicked, this, [this] { ToggleBacktrack(); });
+	backtrackAction = toolBar->addWidget(backtrackHolder);
+	backtrackAction->setVisible(false);
+
+	// Divider between Go Live / Backtrack and the Vertical / Multistream settings buttons.
+	streamDivider = new QFrame(toolBar);
+	streamDivider->setObjectName(QStringLiteral("CanvasDocksDivider"));
+	streamDivider->setFixedSize(13, 40);
+	streamDividerAction = toolBar->addWidget(streamDivider);
+	streamDividerAction->setVisible(false);
+
+	// Follows outputs started or stopped from the Multistream dock itself.
+	liveTimer = new QTimer(this);
+	liveTimer->setInterval(1000);
+	connect(liveTimer, &QTimer::timeout, this, [this] {
+		UpdateGoLiveButton();
+		UpdateBacktrackButton();
+		UpdateStreamDivider();
+	});
+	liveTimer->start();
 
 	// Settings buttons for Aitum's Vertical and Multistream plugins. They stay
 	// hidden unless that plugin's dock exists (see UpdatePluginButtons).
@@ -419,12 +465,54 @@ void LayoutTabs::ApplyPillStyle()
 			widget->setStyleSheet(labelled);
 	}
 
-	if (divider) {
-		QString line = QStringLiteral("QFrame#CanvasDocksDivider { background: transparent; border: none;"
-					      " border-left: 1px solid %1; margin: 8px 6px; }")
-				       .arg(Css(Mix(bg, fg, 0.22)));
-		if (line != divider->styleSheet())
-			divider->setStyleSheet(line);
+	// Backtrack: like the square buttons, Aitum's blue while on.
+	if (backtrackButton) {
+		QString bt = QStringLiteral("QToolButton {"
+					    "  background: %1; border: none; border-radius: 5px;"
+					    "  padding: 0px 9px; margin: 4px; min-height: 32px; max-height: 32px;"
+					    "}"
+					    "QToolButton:hover { background: %2; }"
+					    "QToolButton:pressed { background: %3; }"
+					    "QToolButton:checked { background: #1a57ff; }"
+					    "QToolButton:checked:hover { background: #3369ff; }")
+				     .arg(button, buttonHover, buttonPressed);
+		if (bt != backtrackButton->styleSheet()) {
+			backtrackButton->setStyleSheet(bt);
+			backtrackState = -1; // repaint the checkbox in the new theme colours
+			UpdateBacktrackButton();
+		}
+	}
+
+	// Go Live: bold; red while any output is live.
+	if (goLiveButton) {
+		QString goLive =
+			liveCount > 0
+				? QStringLiteral(
+					  "QToolButton {"
+					  "  background: #d6343a; color: #ffffff; border: none; border-radius: 5px;"
+					  "  padding: 0px 14px; margin: 4px; font-weight: bold;"
+					  "  min-height: 32px; max-height: 32px;"
+					  "}"
+					  "QToolButton:hover { background: #e2474d; }"
+					  "QToolButton:pressed { background: #b92a30; }")
+				: QStringLiteral("QToolButton {"
+						 "  background: %1; color: %2; border: none; border-radius: 5px;"
+						 "  padding: 0px 14px; margin: 4px; font-weight: bold;"
+						 "  min-height: 32px; max-height: 32px;"
+						 "}"
+						 "QToolButton:hover { background: %3; color: %4; }"
+						 "QToolButton:pressed { background: %5; }")
+					  .arg(button, text, buttonHover, Css(fg), buttonPressed);
+		if (goLive != goLiveButton->styleSheet())
+			goLiveButton->setStyleSheet(goLive);
+	}
+
+	QString line = QStringLiteral("QFrame#CanvasDocksDivider { background: transparent; border: none;"
+				      " border-left: 1px solid %1; margin: 8px 6px; }")
+			       .arg(Css(Mix(bg, fg, 0.22)));
+	for (QFrame *frame : {divider.data(), streamDivider.data()}) {
+		if (frame && line != frame->styleSheet())
+			frame->setStyleSheet(line);
 	}
 }
 
@@ -437,6 +525,9 @@ void LayoutTabs::UpdatePluginButtons()
 		verticalAction->setVisible(vertical);
 	if (multistreamAction)
 		multistreamAction->setVisible(multistream);
+	UpdateGoLiveButton();
+	UpdateBacktrackButton();
+	UpdateStreamDivider();
 	if (dividerAction)
 		dividerAction->setVisible(vertical || multistream);
 }
@@ -940,4 +1031,213 @@ void LayoutTabs::OnContextMenu(const QPoint &pos)
 	});
 
 	menu.exec(tabBar->mapToGlobal(pos));
+}
+
+/* ------------------------------------------------------------------------- */
+/* Go Live / End Stream                                                      */
+
+// Every output in the Multistream dock (main stream, extra outputs and vertical
+// outputs) has a checkable stream button named "canvasStream". Pressing those is
+// also how Aitum's own remote-control requests start and stop outputs.
+QList<QAbstractButton *> LayoutTabs::MultistreamStreamButtons() const
+{
+	auto dock = main->findChild<QDockWidget *>(QStringLiteral(MULTISTREAM_DOCK_ID));
+	QWidget *content = dock ? dock->widget() : nullptr;
+	if (!content)
+		return {};
+	QList<QAbstractButton *> buttons;
+	for (QPushButton *button : content->findChildren<QPushButton *>(QStringLiteral("canvasStream"))) {
+		if (button->isCheckable())
+			buttons.append(button);
+	}
+	return buttons;
+}
+
+static QString OutputName(QAbstractButton *button)
+{
+	// Extra outputs sit in a group named after the output; the first row is OBS's main stream.
+	for (QWidget *w = button->parentWidget(); w; w = w->parentWidget()) {
+		if (qobject_cast<QDockWidget *>(w->parentWidget()))
+			break; // reached the dock's own content widget
+		if (!w->objectName().isEmpty() && !w->objectName().startsWith(QStringLiteral("qt_")))
+			return w->objectName();
+	}
+	return T("MainStream");
+}
+
+void LayoutTabs::UpdateGoLiveButton()
+{
+	if (!goLiveButton || !goLiveAction)
+		return;
+	const QList<QAbstractButton *> buttons = MultistreamStreamButtons();
+	goLiveAction->setVisible(!buttons.isEmpty());
+	if (buttons.isEmpty())
+		return;
+
+	QStringList live, all;
+	for (QAbstractButton *button : buttons) {
+		all.append(OutputName(button));
+		if (button->isChecked())
+			live.append(OutputName(button));
+	}
+	const int count = static_cast<int>(live.size());
+	QString label = count > 0 ? QString::fromUtf8("\xE2\x8F\xB9\xEF\xB8\x8F ") + T("EndStream") +
+					    QStringLiteral("  \u00B7  ") +
+					    T("LiveCount").arg(count)                     // ⏹️ End Stream · 3 live
+				  : QString::fromUtf8("\xF0\x9F\x94\xB4 ") + T("GoLive"); // 🔴 Go Live
+	QString tip = count > 0 ? T("EndStreamTooltip") + QStringLiteral("\n") + live.join(QStringLiteral(" \u00B7 "))
+				: T("GoLiveTooltip").arg(all.size()) + QStringLiteral("\n") +
+					  all.join(QStringLiteral(" \u00B7 "));
+	if (goLiveButton->text() != label)
+		goLiveButton->setText(label);
+	if (goLiveButton->toolTip() != tip)
+		goLiveButton->setToolTip(tip);
+	if (count != liveCount) {
+		liveCount = count;
+		ApplyPillStyle();
+	}
+}
+
+void LayoutTabs::ToggleAllStreams()
+{
+	const QList<QAbstractButton *> buttons = MultistreamStreamButtons();
+	if (buttons.isEmpty())
+		return;
+	const bool anyLive =
+		std::any_of(buttons.begin(), buttons.end(), [](QAbstractButton *b) { return b->isChecked(); });
+
+	// No confirmations: switch OBS's "confirm before starting/stopping" off while
+	// pressing the buttons, so Multistream doesn't ask once per output, then put it back.
+	config_t *config = obs_frontend_get_user_config();
+	const bool warnStart = config && config_get_bool(config, "BasicWindow", "WarnBeforeStartingStream");
+	const bool warnStop = config && config_get_bool(config, "BasicWindow", "WarnBeforeStoppingStream");
+	if (config) {
+		config_set_bool(config, "BasicWindow", "WarnBeforeStartingStream", false);
+		config_set_bool(config, "BasicWindow", "WarnBeforeStoppingStream", false);
+	}
+
+	for (QAbstractButton *button : buttons) {
+		// Going live starts every stopped output; ending stops every running one.
+		if (button->isChecked() == anyLive) {
+			obs_log(LOG_INFO, "%s '%s' from the toolbar", anyLive ? "stopping" : "starting",
+				OutputName(button).toUtf8().constData());
+			button->click();
+		}
+	}
+
+	if (config) {
+		config_set_bool(config, "BasicWindow", "WarnBeforeStartingStream", warnStart);
+		config_set_bool(config, "BasicWindow", "WarnBeforeStoppingStream", warnStop);
+	}
+	UpdateGoLiveButton();
+}
+
+/* ------------------------------------------------------------------------- */
+/* Backtrack (Aitum Vertical)                                                */
+
+// Vertical's backtrack on/off switch is a checkable button named
+// "canvasBacktrackEnable" in its canvas dock; pressing it is the same as the
+// plugin's Start/Stop Backtrack hotkeys.
+QList<QAbstractButton *> LayoutTabs::BacktrackSwitches() const
+{
+	auto dock = main->findChild<QDockWidget *>(QStringLiteral(VERTICAL_DOCK_ID));
+	QWidget *content = dock ? dock->widget() : nullptr;
+	if (!content)
+		return {};
+	QList<QAbstractButton *> switches;
+	for (QPushButton *button : content->findChildren<QPushButton *>(QStringLiteral("canvasBacktrackEnable"))) {
+		if (button->isCheckable())
+			switches.append(button);
+	}
+	return switches;
+}
+
+// Checkbox followed by Aitum's backtrack icon, drawn as one icon.
+static QIcon BacktrackIcon(bool on, const QColor &box)
+{
+	const QSize size(44, 22);
+	// Vertical's own icons (from its Qt resources): white arrows on blue when on.
+	const QIcon aitum(on ? QStringLiteral(":/aitum/media/backtrack_on.svg")
+			     : QStringLiteral(":/aitum/media/backtrack_off.svg"));
+	QIcon icon;
+	for (qreal dpr : {1.0, 2.0, 3.0}) {
+		QPixmap pm(size * dpr);
+		pm.setDevicePixelRatio(dpr);
+		pm.fill(Qt::transparent);
+		QPainter p(&pm);
+		p.setRenderHint(QPainter::Antialiasing);
+
+		const QRectF check(1.5, 4.5, 13, 13);
+		if (on) {
+			p.setPen(Qt::NoPen);
+			p.setBrush(Qt::white);
+			p.drawRoundedRect(check, 3, 3);
+			p.setPen(QPen(QColor(0x1a, 0x57, 0xff), 2.2, Qt::SolidLine, Qt::RoundCap, Qt::RoundJoin));
+			p.setBrush(Qt::NoBrush);
+			const QPointF mark[] = {QPointF(4.6, 11.2), QPointF(7.2, 13.8), QPointF(11.8, 8.4)};
+			p.drawPolyline(mark, 3);
+		} else {
+			p.setPen(QPen(box, 1.5));
+			p.setBrush(Qt::NoBrush);
+			p.drawRoundedRect(check, 3, 3);
+		}
+		if (!aitum.isNull())
+			aitum.paint(&p, QRect(21, 0, 22, 22));
+		p.end();
+		icon.addPixmap(pm);
+	}
+	return icon;
+}
+
+void LayoutTabs::UpdateBacktrackButton()
+{
+	if (!backtrackButton || !backtrackAction)
+		return;
+	const QList<QAbstractButton *> switches = BacktrackSwitches();
+	backtrackAction->setVisible(!switches.isEmpty());
+	if (switches.isEmpty())
+		return;
+	const bool on =
+		std::any_of(switches.begin(), switches.end(), [](QAbstractButton *b) { return b->isChecked(); });
+	if (backtrackState == (on ? 1 : 0))
+		return;
+	backtrackState = on ? 1 : 0;
+
+	QPalette pal = QApplication::palette();
+	const QColor box = Mix(pal.color(QPalette::Window), pal.color(QPalette::WindowText), 0.6);
+	backtrackButton->setChecked(on);
+	backtrackButton->setIcon(BacktrackIcon(on, box));
+	backtrackButton->setToolTip(on ? T("BacktrackOnTooltip") : T("BacktrackOffTooltip"));
+}
+
+void LayoutTabs::ToggleBacktrack()
+{
+	const QList<QAbstractButton *> switches = BacktrackSwitches();
+	if (switches.isEmpty()) {
+		UpdatePluginButtons();
+		return;
+	}
+	// Turn on if it's off everywhere, otherwise turn it off.
+	const bool turnOn =
+		std::none_of(switches.begin(), switches.end(), [](QAbstractButton *b) { return b->isChecked(); });
+	for (QAbstractButton *sw : switches) {
+		if (sw->isChecked() != turnOn)
+			sw->click();
+	}
+	obs_log(LOG_INFO, "backtrack turned %s from the toolbar", turnOn ? "on" : "off");
+	backtrackState = -1;
+	UpdateBacktrackButton();
+}
+
+// Only shown when there's something on both sides of it.
+void LayoutTabs::UpdateStreamDivider()
+{
+	if (!streamDividerAction)
+		return;
+	const bool left = (goLiveAction && goLiveAction->isVisible()) ||
+			  (backtrackAction && backtrackAction->isVisible());
+	const bool right = (verticalAction && verticalAction->isVisible()) ||
+			   (multistreamAction && multistreamAction->isVisible());
+	if (streamDividerAction->isVisible() != (left && right))
+		streamDividerAction->setVisible(left && right);
 }

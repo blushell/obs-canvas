@@ -104,10 +104,19 @@ private:
 	QPointer<QToolButton> settingsButton;
 	QPointer<QToolButton> verticalButton;
 	QPointer<QToolButton> multistreamButton;
+	QPointer<QToolButton> goLiveButton;
+	QPointer<QToolButton> backtrackButton;
 	QPointer<QFrame> divider;
+	QPointer<QFrame> streamDivider; // between Go Live / Backtrack and the plugin settings buttons
 	QAction *verticalAction = nullptr;
 	QAction *multistreamAction = nullptr;
+	QAction *goLiveAction = nullptr;
+	QAction *backtrackAction = nullptr;
+	int backtrackState = -1; // -1 unknown, 0 off, 1 on
+	QTimer *liveTimer = nullptr;
+	int liveCount = -1;
 	QAction *dividerAction = nullptr;
+	QAction *streamDividerAction = nullptr;
 	bool pluginCheckPending = false;
 	QString lastPillStyle;
 	QTimer *fillTimer = nullptr;
@@ -136,4 +145,13 @@ private:
 	bool NameInUse(const QString &name, const QString &ignoreId) const;
 	void ApplyPillStyle();
 	void OpenPluginSettings(const char *dockId);
+	// Go Live / End Stream for every output in Aitum Multistream.
+	QList<QAbstractButton *> MultistreamStreamButtons() const;
+	void UpdateGoLiveButton();
+	void ToggleAllStreams();
+	// Aitum Vertical's backtrack (always-on replay buffer) switch.
+	QList<QAbstractButton *> BacktrackSwitches() const;
+	void UpdateBacktrackButton();
+	void ToggleBacktrack();
+	void UpdateStreamDivider();
 };
