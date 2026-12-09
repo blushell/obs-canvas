@@ -606,6 +606,8 @@ void LayoutTabs::Load()
 		obs_data_set_default_bool(data, "auto_save", true);
 		autoSave = obs_data_get_bool(data, "auto_save");
 		mainCanvasPlaced = obs_data_get_bool(data, "main_canvas_placed");
+		backtrackRemembered = obs_data_get_bool(data, "backtrack_on");
+		backtrackRestorePending = backtrackRemembered;
 		selectId = QString::fromUtf8(obs_data_get_string(data, "current"));
 
 		obs_data_array_t *arr = obs_data_get_array(data, "tabs");
@@ -683,6 +685,7 @@ void LayoutTabs::Save()
 	obs_data_t *data = obs_data_create();
 	obs_data_set_bool(data, "auto_save", autoSave);
 	obs_data_set_bool(data, "main_canvas_placed", mainCanvasPlaced);
+	obs_data_set_bool(data, "backtrack_on", backtrackRemembered);
 	obs_data_set_string(data, "current", currentId.toUtf8().constData());
 
 	obs_data_array_t *arr = obs_data_array_create();
@@ -1199,6 +1202,38 @@ void LayoutTabs::UpdateBacktrackButton()
 		return;
 	const bool on =
 		std::any_of(switches.begin(), switches.end(), [](QAbstractButton *b) { return b->isChecked(); });
+
+	if (loaded && !exiting) {
+		if (backtrackRestorePending) {
+			// First time Vertical's switch is seen this session: turn backtrack back on if
+			// it was on when OBS closed. Wait a moment so Vertical has finished starting up.
+			backtrackRestorePending = false;
+			if (backtrackRemembered && !on) {
+				backtrackRestoring = true;
+				QTimer::singleShot(2000, this, [this] {
+					backtrackRestoring = false;
+					if (exiting)
+						return;
+					const QList<QAbstractButton *> now = BacktrackSwitches();
+					if (!now.isEmpty() &&
+					    std::none_of(now.begin(), now.end(),
+							 [](QAbstractButton *b) { return b->isChecked(); })) {
+						obs_log(LOG_INFO,
+							"turning backtrack back on, as it was when OBS closed");
+						for (QAbstractButton *sw : now)
+							sw->click();
+					}
+					backtrackState = -1;
+					UpdateBacktrackButton();
+				});
+			}
+		} else if (!backtrackRestoring && on != backtrackRemembered) {
+			// Changed here, in the Vertical dock or by hotkey: remember it.
+			backtrackRemembered = on;
+			Save();
+		}
+	}
+
 	if (backtrackState == (on ? 1 : 0))
 		return;
 	backtrackState = on ? 1 : 0;
@@ -1240,4 +1275,11 @@ void LayoutTabs::UpdateStreamDivider()
 			   (multistreamAction && multistreamAction->isVisible());
 	if (streamDividerAction->isVisible() != (left && right))
 		streamDividerAction->setVisible(left && right);
+}
+
+void LayoutTabs::PrepareExit()
+{
+	exiting = true;
+	if (liveTimer)
+		liveTimer->stop();
 }

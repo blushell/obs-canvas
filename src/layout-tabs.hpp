@@ -88,6 +88,8 @@ public:
 	void UpdatePluginButtons();
 	// Re-applies colours after an OBS theme change.
 	void ThemeChanged() { ApplyPillStyle(); }
+	// OBS is shutting down: stop following plugin buttons (they're being torn down).
+	void PrepareExit();
 
 private slots:
 	void OnCurrentChanged(int index);
@@ -113,6 +115,12 @@ private:
 	QAction *goLiveAction = nullptr;
 	QAction *backtrackAction = nullptr;
 	int backtrackState = -1; // -1 unknown, 0 off, 1 on
+	// Vertical starts with backtrack off every time, so its on/off state is kept here
+	// and switched back on once Vertical has loaded.
+	bool backtrackRemembered = false;
+	bool backtrackRestorePending = false;
+	bool backtrackRestoring = false;
+	bool exiting = false;
 	QTimer *liveTimer = nullptr;
 	int liveCount = -1;
 	QAction *dividerAction = nullptr;
