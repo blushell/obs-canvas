@@ -132,6 +132,12 @@ LiveScenesDock::LiveScenesDock(QWidget *parent) : QFrame(parent)
 LiveScenesDock::~LiveScenesDock()
 {
 	obs_frontend_remove_save_callback(save_load, this);
+	// The main canvas outlives the OBS window (and this dock) until obs_shutdown.
+	if (auto main_canvas = obs_get_main_canvas()) {
+		signal_handler_disconnect(obs_canvas_get_signal_handler(main_canvas), "source_rename", source_rename,
+					  this);
+		obs_canvas_release(main_canvas);
+	}
 }
 
 void LiveScenesDock::save_load(obs_data_t *save_data, bool saving, void *private_data)

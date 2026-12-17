@@ -136,8 +136,16 @@ void SourceDocksFrontendEvent(enum obs_frontend_event event)
 		break;
 	case OBS_FRONTEND_EVENT_SCRIPTING_SHUTDOWN:
 	case OBS_FRONTEND_EVENT_EXIT:
+		// Let go of every source before OBS clears the scene collection, and again
+		// after (events queued during the clear may have picked one up).
 		if (properties_dock)
 			properties_dock->Exiting();
+		if (transform_dock)
+			QMetaObject::invokeMethod(transform_dock, "setItem", Qt::DirectConnection,
+						  Q_ARG(OBSSceneItem, OBSSceneItem()));
+		if (filters_dock)
+			QMetaObject::invokeMethod(filters_dock, "SourceChanged", Qt::DirectConnection,
+						  Q_ARG(OBSSource, OBSSource()));
 		break;
 	default:
 		break;

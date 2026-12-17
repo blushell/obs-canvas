@@ -6,6 +6,7 @@
 
 #pragma once
 
+#include <atomic>
 #include <obs.h>
 #include <obs.hpp>
 #include <QComboBox>
@@ -17,7 +18,7 @@
 class PropertiesDock : public QFrame {
 	Q_OBJECT
 private:
-	bool exiting = false;
+	std::atomic<bool> exiting{false}; // read from libobs signal threads
 	QLabel *sourceLabel = nullptr;
 	QLabel *sourceTypeLabel = nullptr;
 
@@ -58,5 +59,7 @@ private slots:
 public:
 	PropertiesDock(QWidget *parent = nullptr);
 	~PropertiesDock();
-	void Exiting() { exiting = true; }
+	// OBS is closing: drop the shown source and unhook every libobs signal, so nothing
+	// calls into this dock after Qt deletes it.
+	void Exiting();
 };

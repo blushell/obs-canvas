@@ -97,13 +97,54 @@ PropertiesDock::~PropertiesDock()
 		}
 		obs_weak_source_release(current_properties);
 	}
+	if (properties)
+		obs_properties_destroy(properties);
 	auto sh = obs_get_signal_handler();
 	signal_handler_disconnect(sh, "canvas_create", canvas_create, this);
+}
+
+void PropertiesDock::Exiting()
+{
+	if (exiting.exchange(true))
+		return;
+	SourceChanged(nullptr); // unhooks the shown source and frees its properties
+
+	signal_handler_disconnect(obs_get_signal_handler(), "canvas_create", canvas_create, this);
+	// Scene, group and transition signals were hooked as scenes came and went, so unhook
+	// them from every source and canvas; disconnecting one that was never hooked is a no-op.
+	auto unhookSource = [](void *param, obs_source_t *source) {
+		auto sh = obs_source_get_signal_handler(source);
+		signal_handler_disconnect(sh, "item_select", scene_item_select, param);
+		signal_handler_disconnect(sh, "item_deselect", scene_item_deselect, param);
+		signal_handler_disconnect(sh, "item_remove", scene_item_remove, param);
+		signal_handler_disconnect(sh, "item_add", scene_item_add, param);
+		signal_handler_disconnect(sh, "item_transform", scene_item_transform, param);
+		signal_handler_disconnect(sh, "item_locked", scene_item_locked, param);
+		signal_handler_disconnect(sh, "transition_start", transition_start, param);
+		signal_handler_disconnect(sh, "transition_stop", transition_stop, param);
+		return true;
+	};
+	obs_enum_all_sources(unhookSource, this);
+	struct Unhook {
+		PropertiesDock *dock;
+		bool (*source)(void *, obs_source_t *);
+	} unhook{this, unhookSource};
+	obs_enum_canvases(
+		[](void *param, obs_canvas_t *canvas) {
+			auto u = static_cast<Unhook *>(param);
+			signal_handler_disconnect(obs_canvas_get_signal_handler(canvas), "channel_change",
+						  canvas_channel_change, u->dock);
+			obs_canvas_enum_scenes(canvas, u->source, u->dock);
+			return true;
+		},
+		&unhook);
 }
 
 void PropertiesDock::canvas_create(void *param, calldata_t *cd)
 {
 	auto this_ = static_cast<PropertiesDock *>(param);
+	if (this_->exiting)
+		return;
 	auto canvas = (obs_canvas_t *)calldata_ptr(cd, "canvas");
 	signal_handler_connect(obs_canvas_get_signal_handler(canvas), "channel_change", canvas_channel_change, this_);
 }
@@ -111,6 +152,8 @@ void PropertiesDock::canvas_create(void *param, calldata_t *cd)
 void PropertiesDock::canvas_channel_change(void *param, calldata_t *cd)
 {
 	auto this_ = static_cast<PropertiesDock *>(param);
+	if (this_->exiting)
+		return;
 
 	//auto canvas = (obs_canvas_t *)calldata_ptr(cd, "canvas");
 	auto channel = calldata_int(cd, "channel");
@@ -138,6 +181,8 @@ void PropertiesDock::canvas_channel_change(void *param, calldata_t *cd)
 void PropertiesDock::scene_item_select(void *param, calldata_t *cd)
 {
 	auto this_ = static_cast<PropertiesDock *>(param);
+	if (this_->exiting)
+		return;
 	auto item = (obs_sceneitem_t *)calldata_ptr(cd, "item");
 	QMetaObject::invokeMethod(this_, "SourceChanged", Qt::QueuedConnection,
 				  Q_ARG(OBSSource, OBSSource(obs_sceneitem_get_source(item))));
@@ -173,7 +218,8 @@ void PropertiesDock::scene_item_remove(void *param, calldata_t *cd)
 
 void PropertiesDock::scene_item_add(void *param, calldata_t *cd)
 {
-	UNUSED_PARAMETER(param);
+	if (static_cast<PropertiesDock *>(param)->exiting)
+		return;
 	auto item = (obs_sceneitem_t *)calldata_ptr(cd, "item");
 	if (obs_sceneitem_is_group(item)) {
 		auto group = obs_sceneitem_get_source(item);
@@ -191,7 +237,7 @@ void PropertiesDock::scene_item_add(void *param, calldata_t *cd)
 
 void PropertiesDock::SceneChanged(OBSSource scene)
 {
-	if (!scene || obs_source_removed(scene))
+	if (exiting || !scene || obs_source_removed(scene))
 		return;
 	auto ssh = obs_source_get_signal_handler(scene);
 	signal_handler_disconnect(ssh, "item_select", scene_item_select, this);
@@ -240,7 +286,7 @@ void PropertiesDock::SceneChanged(OBSSource scene)
 
 void PropertiesDock::TransitionChanged(OBSSource transition)
 {
-	if (!transition || obs_source_removed(transition))
+	if (exiting || !transition || obs_source_removed(transition))
 		return;
 
 	auto active_source = obs_transition_get_active_source(transition);
@@ -263,6 +309,8 @@ void PropertiesDock::TransitionChanged(OBSSource transition)
 void PropertiesDock::transition_start(void *param, calldata_t *cd)
 {
 	auto this_ = static_cast<PropertiesDock *>(param);
+	if (this_->exiting)
+		return;
 	auto transition = (obs_source_t *)calldata_ptr(cd, "source");
 	auto active_source = obs_transition_get_active_source(transition);
 	if (active_source) {
@@ -276,6 +324,8 @@ void PropertiesDock::transition_start(void *param, calldata_t *cd)
 void PropertiesDock::transition_stop(void *param, calldata_t *cd)
 {
 	auto this_ = static_cast<PropertiesDock *>(param);
+	if (this_->exiting)
+		return;
 	auto transition = (obs_source_t *)calldata_ptr(cd, "source");
 	auto active_source = obs_transition_get_active_source(transition);
 	if (active_source) {
@@ -298,7 +348,7 @@ void PropertiesDock::SourceChanged(OBSSource source)
 
 		obs_weak_source_release(current_source);
 	}
-	if (!source) {
+	if (!source || exiting) {
 		current_source = nullptr;
 		LoadProperties(nullptr);
 		return;
@@ -339,7 +389,7 @@ void PropertiesDock::LoadProperties(OBSSource source)
 		obs_properties_destroy(properties);
 		properties = nullptr;
 	}
-	if (!source) {
+	if (!source || exiting) {
 		sourceLabel->setText(QString::fromUtf8(obs_module_text("NoSourceSelected")));
 		sourceTypeLabel->setText("");
 		current_properties = nullptr;
