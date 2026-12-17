@@ -30,6 +30,8 @@ with this program. If not, see <https://www.gnu.org/licenses/>
 #include <plugin-support.h>
 #include <util/config-file.h>
 #include <util/platform.h>
+#include <callback/calldata.h>
+#include <callback/proc.h>
 
 #include <QAction>
 #include <QApplication>
@@ -51,6 +53,8 @@ with this program. If not, see <https://www.gnu.org/licenses/>
 #include <QUuid>
 
 #include <algorithm>
+#include <cstring>
+#include <iterator>
 #include <utility>
 
 static const char *LIVE_ID = "live";
@@ -169,7 +173,7 @@ LayoutTabs::LayoutTabs(QMainWindow *mainWindow) : QObject(mainWindow), main(main
 	// (main stream included). Hidden unless that plugin is loaded.
 	goLiveButton = new QToolButton(toolBar);
 	goLiveButton->setObjectName(QStringLiteral("CanvasDocksGoLiveButton"));
-	goLiveButton->setToolButtonStyle(Qt::ToolButtonTextOnly);
+	goLiveButton->setToolButtonStyle(Qt::ToolButtonTextBesideIcon);
 	connect(goLiveButton, &QToolButton::clicked, this, [this] { ToggleAllStreams(); });
 	goLiveAction = toolBar->addWidget(goLiveButton);
 	goLiveAction->setVisible(false);
@@ -178,6 +182,8 @@ LayoutTabs::LayoutTabs(QMainWindow *mainWindow) : QObject(mainWindow), main(main
 	goLiveHotkey = obs_hotkey_pair_register_frontend("CanvasDocks.GoLive", obs_module_text("GoLiveHotkey"),
 							 "CanvasDocks.EndStream", obs_module_text("EndStreamHotkey"),
 							 HotkeyGoLive, HotkeyEndStream, this, this);
+	toggleGoLiveHotkey = obs_hotkey_register_frontend(
+		"CanvasDocks.ToggleGoLive", obs_module_text("ToggleGoLiveHotkey"), HotkeyToggleGoLive, this);
 
 	// Backtrack on/off for Aitum Vertical: a checkbox with Aitum's backtrack icon.
 	// It sits in a holder widget because Qt gives a toolbar's own child buttons the
@@ -642,6 +648,10 @@ void LayoutTabs::Load()
 			obs_hotkey_pair_load(goLiveHotkey, goLiveKeys, endStreamKeys);
 		obs_data_array_release(goLiveKeys);
 		obs_data_array_release(endStreamKeys);
+		obs_data_array_t *toggleKeys = obs_data_get_array(data, "toggle_go_live_hotkey");
+		if (toggleGoLiveHotkey != OBS_INVALID_HOTKEY_ID)
+			obs_hotkey_load(toggleGoLiveHotkey, toggleKeys);
+		obs_data_array_release(toggleKeys);
 		backtrackRestorePending = backtrackRemembered;
 		selectId = QString::fromUtf8(obs_data_get_string(data, "current"));
 
@@ -729,6 +739,11 @@ void LayoutTabs::Save()
 		obs_data_set_array(data, "end_stream_hotkey", endStreamKeys);
 		obs_data_array_release(goLiveKeys);
 		obs_data_array_release(endStreamKeys);
+	}
+	if (toggleGoLiveHotkey != OBS_INVALID_HOTKEY_ID) {
+		obs_data_array_t *toggleKeys = obs_hotkey_save(toggleGoLiveHotkey);
+		obs_data_set_array(data, "toggle_go_live_hotkey", toggleKeys);
+		obs_data_array_release(toggleKeys);
 	}
 	obs_data_set_string(data, "current", currentId.toUtf8().constData());
 
@@ -1132,11 +1147,16 @@ void LayoutTabs::UpdateGoLiveButton()
 	const int count = static_cast<int>(live.size());
 	liveOutputs = count;
 	const bool starting = startWait && startWait->isActive();
-	QString label = starting    ? QString::fromUtf8("\xF0\x9F\x94\xB4 ") + T("Starting") // 🔴 Starting…
-			: count > 0 ? QString::fromUtf8("\xE2\x8F\xB9\xEF\xB8\x8F ") + T("EndStream") +
-					      QStringLiteral("  \u00B7  ") +
-					      T("LiveCount").arg(count)                     // ⏹️ End Stream · 3 live
-				    : QString::fromUtf8("\xF0\x9F\x94\xB4 ") + T("GoLive"); // 🔴 Go Live
+	QString label = starting    ? T("Starting")
+			: count > 0 ? T("EndStream") + QStringLiteral("  \u00B7  ") + T("LiveCount").arg(count)
+				    : T("GoLive");
+	// 🔴 while off / starting, 🟢 while live. Drawn as an icon at regular weight: inside the
+	// bold button text, Windows' synthetic bold smeared 🔴 into a blob that didn't look round.
+	const bool green = count > 0 && !starting;
+	if (goLiveIconGreen != int(green)) {
+		goLiveIconGreen = int(green);
+		goLiveButton->setIcon(EmojiIcon(QString::fromUtf8(green ? "\xF0\x9F\x9F\xA2" : "\xF0\x9F\x94\xB4")));
+	}
 	QString tip = count > 0 ? T("EndStreamTooltip") + QStringLiteral("\n") + live.join(QStringLiteral(" \u00B7 "))
 				: T("GoLiveTooltip").arg(all.size()) + QStringLiteral("\n") +
 					  all.join(QStringLiteral(" \u00B7 "));
@@ -1284,12 +1304,121 @@ bool LayoutTabs::HotkeyEndStream(void *data, obs_hotkey_pair_id, obs_hotkey_t *,
 	return true;
 }
 
+// One key that starts everything when nothing is live, otherwise stops everything.
+void LayoutTabs::HotkeyToggleGoLive(void *data, obs_hotkey_id, obs_hotkey_t *, bool pressed)
+{
+	if (!pressed)
+		return;
+	auto self = static_cast<LayoutTabs *>(data);
+	QMetaObject::invokeMethod(self, [self] { self->ToggleAllStreams(); }, Qt::QueuedConnection);
+}
+
 void LayoutTabs::ReleaseHotkeys()
 {
 	if (goLiveHotkey != OBS_INVALID_HOTKEY_PAIR_ID) {
 		obs_hotkey_pair_unregister(goLiveHotkey);
 		goLiveHotkey = OBS_INVALID_HOTKEY_PAIR_ID;
 	}
+	if (toggleGoLiveHotkey != OBS_INVALID_HOTKEY_ID) {
+		obs_hotkey_unregister(toggleGoLiveHotkey);
+		toggleGoLiveHotkey = OBS_INVALID_HOTKEY_ID;
+	}
+	UnregisterWebsocketRequests();
+}
+
+/* ------------------------------------------------------------------------- */
+/* obs-websocket vendor requests                                             */
+/* Same calls as obs-websocket-api.h, which OBS doesn't ship with libobs.    */
+
+static proc_handler_t *WebsocketProcHandler()
+{
+	static proc_handler_t *ph = nullptr;
+	if (ph)
+		return ph;
+	calldata_t cd = {};
+	if (proc_handler_call(obs_get_proc_handler(), "obs_websocket_api_get_ph", &cd))
+		ph = static_cast<proc_handler_t *>(calldata_ptr(&cd, "ph"));
+	calldata_free(&cd);
+	return ph;
+}
+
+struct WebsocketRequestCallback {
+	void (*callback)(obs_data_t *request, obs_data_t *response, void *priv);
+	void *priv;
+};
+
+static const char *const websocketRequests[] = {"ToggleGoLive", "GoLive", "EndStream", "GetGoLiveState"};
+
+// Runs on obs-websocket's thread: answer from the last known state, act on the UI thread.
+static void WebsocketRequest(const char *type, obs_data_t *response, LayoutTabs *self)
+{
+	const bool live = self->LiveOutputs() > 0;
+	bool start = !live;
+	if (strcmp(type, "GoLive") == 0)
+		start = true;
+	else if (strcmp(type, "EndStream") == 0)
+		start = false;
+	if (strcmp(type, "GetGoLiveState") != 0) {
+		QMetaObject::invokeMethod(self, [self, start] { self->SetAllStreams(start); }, Qt::QueuedConnection);
+		obs_data_set_string(response, "action", start ? "start" : "stop");
+	}
+	obs_data_set_bool(response, "live", live);
+	obs_data_set_int(response, "liveOutputs", self->LiveOutputs());
+}
+
+template<int I> static void WebsocketCallback(obs_data_t *, obs_data_t *response, void *priv)
+{
+	WebsocketRequest(websocketRequests[I], response, static_cast<LayoutTabs *>(priv));
+}
+
+void LayoutTabs::RegisterWebsocketRequests()
+{
+	proc_handler_t *ph = WebsocketProcHandler();
+	if (!ph) {
+		obs_log(LOG_INFO, "obs-websocket not found; vendor requests not registered");
+		return;
+	}
+	calldata_t cd = {};
+	calldata_set_string(&cd, "name", "obs-canvas-docks");
+	proc_handler_call(ph, "vendor_register", &cd);
+	websocketVendor = calldata_ptr(&cd, "vendor");
+	calldata_free(&cd);
+	if (!websocketVendor) {
+		obs_log(LOG_WARNING, "couldn't register the obs-websocket vendor");
+		return;
+	}
+
+	// obs-websocket copies the callback struct, so these can be locals.
+	static_assert(std::size(websocketRequests) == 4);
+	WebsocketRequestCallback callbacks[] = {{WebsocketCallback<0>, this},
+						{WebsocketCallback<1>, this},
+						{WebsocketCallback<2>, this},
+						{WebsocketCallback<3>, this}};
+	for (size_t i = 0; i < std::size(websocketRequests); i++) {
+		calldata_t req = {};
+		calldata_set_ptr(&req, "vendor", websocketVendor);
+		calldata_set_string(&req, "type", websocketRequests[i]);
+		calldata_set_ptr(&req, "callback", &callbacks[i]);
+		proc_handler_call(ph, "vendor_request_register", &req);
+		if (!calldata_bool(&req, "success"))
+			obs_log(LOG_WARNING, "couldn't register obs-websocket request '%s'", websocketRequests[i]);
+		calldata_free(&req);
+	}
+}
+
+void LayoutTabs::UnregisterWebsocketRequests()
+{
+	proc_handler_t *ph = WebsocketProcHandler();
+	if (!ph || !websocketVendor)
+		return;
+	for (const char *type : websocketRequests) {
+		calldata_t req = {};
+		calldata_set_ptr(&req, "vendor", websocketVendor);
+		calldata_set_string(&req, "type", type);
+		proc_handler_call(ph, "vendor_request_unregister", &req);
+		calldata_free(&req);
+	}
+	websocketVendor = nullptr;
 }
 
 /* ------------------------------------------------------------------------- */

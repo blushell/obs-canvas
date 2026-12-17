@@ -124,6 +124,13 @@ bool obs_module_load(void)
 	return true;
 }
 
+// obs-websocket registers its API while loading, so vendor requests go in after every module has loaded.
+void obs_module_post_load(void)
+{
+	if (layoutTabs)
+		layoutTabs->RegisterWebsocketRequests();
+}
+
 void obs_module_unload(void)
 {
 	obs_frontend_remove_save_callback(save_callback, nullptr);

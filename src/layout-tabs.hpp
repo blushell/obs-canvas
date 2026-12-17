@@ -98,8 +98,14 @@ public:
 	void PrepareExit();
 	// Shows the current (program) scene's name in the middle of the toolbar.
 	void UpdateSceneName();
-	// Unregisters the Go Live / End Stream hotkeys (after Save, at exit).
+	// Unregisters the Go Live / End Stream hotkeys and websocket requests (after Save, at exit).
 	void ReleaseHotkeys();
+	// obs-websocket vendor "obs-canvas-docks": ToggleGoLive, GoLive, EndStream, GetGoLiveState.
+	// Call from obs_module_post_load, once obs-websocket has loaded.
+	void RegisterWebsocketRequests();
+	int LiveOutputs() const { return liveOutputs.load(); }
+	// Starts every stopped output, or stops every running one.
+	void SetAllStreams(bool start);
 
 private slots:
 	void OnCurrentChanged(int index);
@@ -144,6 +150,11 @@ private:
 	obs_hotkey_pair_id goLiveHotkey = OBS_INVALID_HOTKEY_PAIR_ID;
 	static bool HotkeyGoLive(void *data, obs_hotkey_pair_id id, obs_hotkey_t *hotkey, bool pressed);
 	static bool HotkeyEndStream(void *data, obs_hotkey_pair_id id, obs_hotkey_t *hotkey, bool pressed);
+	obs_hotkey_id toggleGoLiveHotkey = OBS_INVALID_HOTKEY_ID;
+	static void HotkeyToggleGoLive(void *data, obs_hotkey_id id, obs_hotkey_t *hotkey, bool pressed);
+	void *websocketVendor = nullptr;
+	void UnregisterWebsocketRequests();
+	int goLiveIconGreen = -1; // which emoji the Go Live button shows: -1 none yet, 0 🔴, 1 🟢
 	QAction *dividerAction = nullptr;
 	QAction *streamDividerAction = nullptr;
 	bool pluginCheckPending = false;
@@ -178,8 +189,6 @@ private:
 	QList<QAbstractButton *> MultistreamStreamButtons() const;
 	void UpdateGoLiveButton();
 	void ToggleAllStreams();
-	// Starts every stopped output, or stops every running one.
-	void SetAllStreams(bool start);
 	void PressStreamButtons(const QList<QAbstractButton *> &buttons, bool start);
 	void StartRemainingOutputs();
 	void CancelStartWait();
