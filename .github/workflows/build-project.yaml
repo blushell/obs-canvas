@@ -88,7 +88,8 @@ jobs:
 
   macos-build:
     name: Build for macOS 🍏
-    runs-on: macos-26
+    # Intel: GitHub is short of arm64 Macs, and the build is universal on either.
+    runs-on: macos-26-intel
     needs: check-event
     if: fromJSON(needs.check-event.outputs.macos)
     defaults:
