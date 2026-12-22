@@ -49,7 +49,11 @@ static void frontend_event(enum obs_frontend_event event, void *)
 		layoutTabs->UpdatePluginButtons();
 		layoutTabs->UpdateSceneName();
 		break;
+	case OBS_FRONTEND_EVENT_SCENE_COLLECTION_CHANGING:
+		layoutTabs->SceneCollectionChanging();
+		break;
 	case OBS_FRONTEND_EVENT_SCENE_COLLECTION_CHANGED:
+		layoutTabs->SceneCollectionChanged();
 		layoutTabs->UpdatePluginButtons();
 		layoutTabs->UpdateSceneName();
 		break;

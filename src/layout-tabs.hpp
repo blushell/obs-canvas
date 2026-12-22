@@ -96,6 +96,10 @@ public:
 	void ThemeChanged() { ApplyPillStyle(); }
 	// OBS is shutting down: stop following plugin buttons (they're being torn down).
 	void PrepareExit();
+	// Stops backtrack before OBS frees the canvas it encodes from, and turns it back on
+	// once the new scene collection has loaded.
+	void SceneCollectionChanging();
+	void SceneCollectionChanged();
 	// Shows the current (program) scene's name in the middle of the toolbar.
 	void UpdateSceneName();
 	// Unregisters the Go Live / End Stream hotkeys and websocket requests (after Save, at exit).
@@ -139,6 +143,7 @@ private:
 	bool backtrackRemembered = false;
 	bool backtrackRestorePending = false;
 	bool backtrackRestoring = false;
+	bool collectionChanging = false;
 	bool exiting = false;
 	QTimer *liveTimer = nullptr;
 	int liveCount = -1;

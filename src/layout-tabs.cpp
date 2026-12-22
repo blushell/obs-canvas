@@ -26,6 +26,7 @@ with this program. If not, see <https://www.gnu.org/licenses/>
 #include "source-docks.hpp"
 
 #include <obs-module.h>
+#include <obs.hpp>
 #include <obs-frontend-api.h>
 #include <plugin-support.h>
 #include <util/config-file.h>
@@ -56,6 +57,7 @@ with this program. If not, see <https://www.gnu.org/licenses/>
 #include <cstring>
 #include <iterator>
 #include <utility>
+#include <vector>
 
 static const char *LIVE_ID = "live";
 static const char *BUILD_ID = "build";
@@ -1489,25 +1491,29 @@ void LayoutTabs::UpdateBacktrackButton()
 	const bool on =
 		std::any_of(switches.begin(), switches.end(), [](QAbstractButton *b) { return b->isChecked(); });
 
-	if (loaded && !exiting) {
+	if (loaded && !exiting && !collectionChanging) {
 		if (backtrackRestorePending) {
-			// First time Vertical's switch is seen this session: turn backtrack back on if
-			// it was on when OBS closed. Wait a moment so Vertical has finished starting up.
+			// Vertical's switch is there again: turn backtrack back on if
+			// it was on when OBS closed, or before a scene collection switch. Wait a moment so
+			// Vertical has finished loading.
 			backtrackRestorePending = false;
 			if (backtrackRemembered && !on) {
 				backtrackRestoring = true;
 				QTimer::singleShot(2000, this, [this] {
 					backtrackRestoring = false;
-					if (exiting)
+					if (exiting || collectionChanging)
 						return;
 					const QList<QAbstractButton *> now = BacktrackSwitches();
 					if (!now.isEmpty() &&
 					    std::none_of(now.begin(), now.end(),
 							 [](QAbstractButton *b) { return b->isChecked(); })) {
-						obs_log(LOG_INFO,
-							"turning backtrack back on, as it was when OBS closed");
-						for (QAbstractButton *sw : now)
-							sw->click();
+						obs_log(LOG_INFO, "turning backtrack back on, as it was before");
+						// Skip switches already on: if Vertical keeps them in step, a second click
+						// would turn backtrack straight back off.
+						for (QAbstractButton *sw : now) {
+							if (!sw->isChecked())
+								sw->click();
+						}
 					}
 					backtrackState = -1;
 					UpdateBacktrackButton();
@@ -1548,6 +1554,88 @@ void LayoutTabs::ToggleBacktrack()
 	obs_log(LOG_INFO, "backtrack turned %s from the toolbar", turnOn ? "on" : "off");
 	backtrackState = -1;
 	UpdateBacktrackButton();
+}
+
+// Replay buffers (backtrack) running on an extra canvas. OBS's own replay buffer uses
+// the main video and is left alone, as are other plugins' that don't use a canvas.
+static std::vector<OBSOutputAutoRelease> ActiveCanvasBacktracks()
+{
+	std::vector<video_t *> videos;
+	obs_frontend_canvas_list canvases = {};
+	obs_frontend_get_canvases(&canvases);
+	for (size_t i = 0; i < canvases.canvases.num; i++) {
+		video_t *video = obs_canvas_get_video(canvases.canvases.array[i]);
+		if (video && video != obs_get_video())
+			videos.push_back(video);
+	}
+	obs_frontend_canvas_list_free(&canvases);
+
+	std::vector<OBSOutputAutoRelease> outputs;
+	auto collect = [&](obs_output_t *output) {
+		if (strcmp(obs_output_get_id(output), "replay_buffer") != 0 || !obs_output_active(output))
+			return;
+		obs_encoder_t *encoder = obs_output_get_video_encoder(output);
+		if (encoder && std::find(videos.begin(), videos.end(), obs_encoder_video(encoder)) != videos.end())
+			outputs.emplace_back(obs_output_get_ref(output));
+	};
+	obs_enum_outputs(
+		[](void *param, obs_output_t *output) {
+			(*static_cast<decltype(collect) *>(param))(output);
+			return true;
+		},
+		&collect);
+	return outputs;
+}
+
+static bool WaitUntilStopped(obs_output_t *output, int timeoutMs)
+{
+	for (int waited = 0; obs_output_active(output); waited += 10) {
+		if (waited >= timeoutMs)
+			return false;
+		os_sleep_ms(10);
+	}
+	return true;
+}
+
+// OBS frees every extra canvas during a switch without stopping its encoders, and an
+// encoder still running then crashes OBS (obs_encoder_video_tex_active).
+void LayoutTabs::SceneCollectionChanging()
+{
+	if (exiting)
+		return;
+	const QList<QAbstractButton *> switches = BacktrackSwitches();
+	// The last change may be newer than the once-a-second check.
+	if (loaded && !switches.isEmpty() && !collectionChanging && !backtrackRestorePending && !backtrackRestoring) {
+		backtrackRemembered = std::any_of(switches.begin(), switches.end(),
+						  [](QAbstractButton *b) { return b->isChecked(); });
+	}
+	collectionChanging = true;
+
+	// Found before the switches are pressed: Vertical may drop the canvas video then.
+	const std::vector<OBSOutputAutoRelease> outputs = ActiveCanvasBacktracks();
+	// Off first, or Vertical restarts it as soon as it stops.
+	for (QAbstractButton *sw : switches) {
+		if (sw->isChecked())
+			sw->click();
+	}
+	// Vertical leaves it running while OBS is live or recording, so stop it here too.
+	// Stopping happens on other threads; the switch can't go on until it's done.
+	for (const OBSOutputAutoRelease &output : outputs) {
+		obs_output_stop(output);
+		bool stopped = WaitUntilStopped(output, 3000);
+		if (!stopped) {
+			obs_output_force_stop(output);
+			stopped = WaitUntilStopped(output, 2000);
+		}
+		obs_log(stopped ? LOG_INFO : LOG_WARNING, "'%s' %s before the scene collection switch",
+			obs_output_get_name(output), stopped ? "stopped" : "did not stop");
+	}
+}
+
+void LayoutTabs::SceneCollectionChanged()
+{
+	collectionChanging = false;
+	backtrackRestorePending = backtrackRemembered;
 }
 
 // Only shown when there's something on both sides of it.
