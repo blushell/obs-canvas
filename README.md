@@ -85,8 +85,10 @@ The macOS installer isn't signed by Apple, so the first time you open it, right-
 
 ### GitHub Actions
 
-Every push to `main` builds the plugin for Windows, macOS and Linux against OBS 33. The files are
-attached to the workflow run under **Artifacts**.
+Every push to `main` builds the plugin for Windows and Linux against OBS 33. The files are attached
+to the workflow run under **Artifacts**. macOS is only built for releases, because its runners can
+take hours to start; run the **Dispatch** workflow to build it at any other time. Pushes that only
+change `.md` files don't build, and a newer push cancels a build that's still going.
 
 To make a release, change `"version"` in `buildspec.json` (for example to `1.0.1`) and push to `main`.
 When all three builds pass, the workflow tags that commit `1.0.1` and creates a **draft** release

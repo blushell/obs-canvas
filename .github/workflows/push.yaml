@@ -24,6 +24,11 @@ jobs:
   build-project:
     name: Build Project 🧱
     uses: ./.github/workflows/build-project.yaml
+    # A newer push replaces a build that's still going. Only the build: cancelling create-release
+    # halfway could leave a version tag without its release.
+    concurrency:
+      group: build-${{ github.ref }}
+      cancel-in-progress: true
     secrets: inherit
     permissions:
       contents: read

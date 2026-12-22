@@ -20,6 +20,7 @@ jobs:
       commitHash: ${{ steps.setup.outputs.commitHash }}
       pluginName: ${{ steps.setup.outputs.pluginName }}
       depsHash: ${{ steps.setup.outputs.depsHash }}
+      macos: ${{ steps.setup.outputs.macos }}
     steps:
       - uses: actions/checkout@v4
         with:
@@ -62,6 +63,17 @@ jobs:
             echo "${key}=${value}" >> $GITHUB_OUTPUT
           done
           echo "commitHash=${GITHUB_SHA:0:9}" >> $GITHUB_OUTPUT
+          # macOS runners can take hours to start, so only wait for one for a release (a version tag, or
+          # a version on main that isn't tagged yet, as in push.yaml) or when run by hand.
+          macos=false
+          if [[ "${GITHUB_REF_TYPE}" == 'tag' || "${GITHUB_EVENT_NAME}" == 'workflow_dispatch' ]]; then
+            macos=true
+          elif [[ "${GITHUB_EVENT_NAME}" == 'push' && "${GITHUB_REF_NAME}" =~ ^(main|master)$ ]]; then
+            version="$(jq -r '.version' buildspec.json)"
+            git ls-remote --exit-code --tags origin "refs/tags/${version}" > /dev/null || macos=true
+          fi
+          echo "macos=${macos}" >> $GITHUB_OUTPUT
+
           # Only the dependencies, so that a version bump keeps the .deps cache.
           echo "depsHash=$(jq -cS '.dependencies' buildspec.json | sha256sum | cut -d ' ' -f 1)" >> $GITHUB_OUTPUT
 
@@ -78,6 +90,7 @@ jobs:
     name: Build for macOS 🍏
     runs-on: macos-26
     needs: check-event
+    if: fromJSON(needs.check-event.outputs.macos)
     defaults:
       run:
         shell: zsh --no-rcs --errexit --pipefail {0}
