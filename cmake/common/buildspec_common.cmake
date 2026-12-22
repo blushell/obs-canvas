@@ -48,6 +48,31 @@ endfunction()
 
 # _setup_obs_studio: Create obs-studio build project, then build libobs and obs-frontend-api
 function(_setup_obs_studio)
+  # CI never builds the plugin as Debug, so it only needs the Release libraries
+  if(DEFINED ENV{CI})
+    set(_obs_configs Release)
+  else()
+    set(_obs_configs Debug Release)
+  endif()
+
+  # Skip all of this when the same build is already installed. In CI, changes to anything used here
+  # must also change the cache key in build-project.yaml.
+  file(SHA256 "${CMAKE_CURRENT_FUNCTION_LIST_FILE}" _script_hash)
+  string(
+    SHA256
+    _obs_stamp
+    "${dependency_data};${_script_hash};${_obs_configs};${CMAKE_GENERATOR};${CMAKE_OSX_DEPLOYMENT_TARGET};${CMAKE_VS_WINDOWS_TARGET_PLATFORM_VERSION}"
+  )
+  set(_obs_stamp_file "${dependencies_dir}/.obs-studio_built_${arch}.sha256")
+  if(EXISTS "${_obs_stamp_file}")
+    file(READ "${_obs_stamp_file}" _obs_installed_stamp)
+    if(_obs_installed_stamp STREQUAL _obs_stamp)
+      message(STATUS "Build ${label} (${arch}) - skipped")
+      return()
+    endif()
+    file(REMOVE "${_obs_stamp_file}")
+  endif()
+
   if(NOT libobs_DIR)
     set(_is_fresh --fresh)
   endif()
@@ -76,44 +101,33 @@ function(_setup_obs_studio)
   )
   message(STATUS "Configure ${label} (${arch}) - done")
 
-  message(STATUS "Build ${label} (Debug - ${arch})")
-  execute_process(
-    COMMAND "${CMAKE_COMMAND}" --build build_${arch} --target obs-frontend-api --config Debug --parallel
-    WORKING_DIRECTORY "${dependencies_dir}/${_obs_destination}"
-    RESULT_VARIABLE _process_result
-    COMMAND_ERROR_IS_FATAL ANY
-    OUTPUT_QUIET
-  )
-  message(STATUS "Build ${label} (Debug - ${arch}) - done")
-
-  message(STATUS "Build ${label} (Release - ${arch})")
-  execute_process(
-    COMMAND "${CMAKE_COMMAND}" --build build_${arch} --target obs-frontend-api --config Release --parallel
-    WORKING_DIRECTORY "${dependencies_dir}/${_obs_destination}"
-    RESULT_VARIABLE _process_result
-    COMMAND_ERROR_IS_FATAL ANY
-    OUTPUT_QUIET
-  )
-  message(STATUS "Build ${label} (Reelase - ${arch}) - done")
+  foreach(_config IN LISTS _obs_configs)
+    message(STATUS "Build ${label} (${_config} - ${arch})")
+    execute_process(
+      COMMAND "${CMAKE_COMMAND}" --build build_${arch} --target obs-frontend-api --config ${_config} --parallel
+      WORKING_DIRECTORY "${dependencies_dir}/${_obs_destination}"
+      RESULT_VARIABLE _process_result
+      COMMAND_ERROR_IS_FATAL ANY
+      OUTPUT_QUIET
+    )
+    message(STATUS "Build ${label} (${_config} - ${arch}) - done")
+  endforeach()
 
   message(STATUS "Install ${label} (${arch})")
-  execute_process(
-    COMMAND
-      "${CMAKE_COMMAND}" --install build_${arch} --component Development --config Debug --prefix "${dependencies_dir}"
-    WORKING_DIRECTORY "${dependencies_dir}/${_obs_destination}"
-    RESULT_VARIABLE _process_result
-    COMMAND_ERROR_IS_FATAL ANY
-    OUTPUT_QUIET
-  )
-  execute_process(
-    COMMAND
-      "${CMAKE_COMMAND}" --install build_${arch} --component Development --config Release --prefix "${dependencies_dir}"
-    WORKING_DIRECTORY "${dependencies_dir}/${_obs_destination}"
-    RESULT_VARIABLE _process_result
-    COMMAND_ERROR_IS_FATAL ANY
-    OUTPUT_QUIET
-  )
+  foreach(_config IN LISTS _obs_configs)
+    execute_process(
+      COMMAND
+        "${CMAKE_COMMAND}" --install build_${arch} --component Development --config ${_config} --prefix
+        "${dependencies_dir}"
+      WORKING_DIRECTORY "${dependencies_dir}/${_obs_destination}"
+      RESULT_VARIABLE _process_result
+      COMMAND_ERROR_IS_FATAL ANY
+      OUTPUT_QUIET
+    )
+  endforeach()
   message(STATUS "Install ${label} (${arch}) - done")
+
+  file(WRITE "${_obs_stamp_file}" "${_obs_stamp}")
 endfunction()
 
 # _check_dependencies: Fetch and extract pre-built OBS build dependencies

@@ -19,6 +19,7 @@ jobs:
       config: ${{ steps.setup.outputs.config }}
       commitHash: ${{ steps.setup.outputs.commitHash }}
       pluginName: ${{ steps.setup.outputs.pluginName }}
+      depsHash: ${{ steps.setup.outputs.depsHash }}
     steps:
       - uses: actions/checkout@v4
         with:
@@ -61,6 +62,8 @@ jobs:
             echo "${key}=${value}" >> $GITHUB_OUTPUT
           done
           echo "commitHash=${GITHUB_SHA:0:9}" >> $GITHUB_OUTPUT
+          # Only the dependencies, so that a version bump keeps the .deps cache.
+          echo "depsHash=$(jq -cS '.dependencies' buildspec.json | sha256sum | cut -d ' ' -f 1)" >> $GITHUB_OUTPUT
 
           plugin_name="$(grep 'name' buildspec.json | sed -E -e 's/^.+"name":[^"]+"(.+)",?$/\1/g')"
           plugin_display_name="$(grep 'displayName' buildspec.json | sed -E -e 's/^.+"displayName":[^"]+"(.+)",?$/\1/g' || echo "")"
@@ -116,9 +119,16 @@ jobs:
         id: ccache-cache
         with:
           path: ${{ github.workspace }}/.ccache
-          key: ${{ runner.os }}-ccache-${{ needs.check-event.outputs.config }}
+          key: ${{ runner.os }}-ccache-${{ needs.check-event.outputs.config }}-${{ github.sha }}
           restore-keys: |
+            ${{ runner.os }}-ccache-${{ needs.check-event.outputs.config }}-
             ${{ runner.os }}-ccache-
+
+      - uses: actions/cache/restore@v4
+        id: deps-cache
+        with:
+          path: ${{ github.workspace }}/.deps
+          key: ${{ runner.os }}-deps-${{ needs.check-event.outputs.depsHash }}-${{ hashFiles('CMakePresets.json', 'cmake/common/buildspec_common.cmake', 'cmake/macos/buildspec.cmake') }}
 
       - name: Set Up Codesigning 🔑
         uses: ./.github/actions/setup-macos-codesigning
@@ -141,6 +151,12 @@ jobs:
           config: ${{ needs.check-event.outputs.config }}
           codesign: ${{ fromJSON(needs.check-event.outputs.codesign) }}
           codesignIdent: ${{ steps.codesign.outputs.codesignIdent }}
+
+      - uses: actions/cache/save@v4
+        if: github.event_name != 'pull_request' && steps.deps-cache.outputs.cache-hit != 'true'
+        with:
+          path: ${{ github.workspace }}/.deps
+          key: ${{ steps.deps-cache.outputs.cache-primary-key }}
 
       - name: Package Plugin 📀
         uses: ./.github/actions/package-plugin
@@ -173,7 +189,7 @@ jobs:
         if: github.event_name != 'pull_request' && steps.ccache-cache.outputs.cache-hit != 'true'
         with:
           path: ${{ github.workspace }}/.ccache
-          key: ${{ runner.os }}-ccache-${{ needs.check-event.outputs.config }}
+          key: ${{ runner.os }}-ccache-${{ needs.check-event.outputs.config }}-${{ github.sha }}
 
   ubuntu-build:
     name: Build for Ubuntu 🐧
@@ -207,8 +223,9 @@ jobs:
         id: ccache-cache
         with:
           path: ${{ github.workspace }}/.ccache
-          key: ${{ runner.os }}-${{ matrix.os }}-ccache-x86_64-${{ needs.check-event.outputs.config }}
+          key: ${{ runner.os }}-${{ matrix.os }}-ccache-x86_64-${{ needs.check-event.outputs.config }}-${{ github.sha }}
           restore-keys: |
+            ${{ runner.os }}-${{ matrix.os }}-ccache-x86_64-${{ needs.check-event.outputs.config }}-
             ${{ runner.os }}-${{ matrix.os }}-ccache-x86_64-
 
       - name: Build Plugin 🧱
@@ -247,7 +264,7 @@ jobs:
         if: github.event_name != 'pull_request' && steps.ccache-cache.outputs.cache-hit != 'true'
         with:
           path: ${{ github.workspace }}/.ccache
-          key: ${{ runner.os }}-${{ matrix.os }}-ccache-x86_64-${{ needs.check-event.outputs.config }}
+          key: ${{ runner.os }}-${{ matrix.os }}-ccache-x86_64-${{ needs.check-event.outputs.config }}-${{ github.sha }}
 
   windows-build:
     name: Build for Windows 🪟
@@ -277,11 +294,23 @@ jobs:
           "pluginName=${ProductName}" >> $env:GITHUB_OUTPUT
           "pluginVersion=${ProductVersion}" >> $env:GITHUB_OUTPUT
 
+      - uses: actions/cache/restore@v4
+        id: deps-cache
+        with:
+          path: ${{ github.workspace }}/.deps
+          key: ${{ runner.os }}-deps-${{ needs.check-event.outputs.depsHash }}-${{ hashFiles('CMakePresets.json', 'cmake/common/buildspec_common.cmake', 'cmake/windows/buildspec.cmake') }}
+
       - name: Build Plugin 🧱
         uses: ./.github/actions/build-plugin
         with:
           target: x64
           config: ${{ needs.check-event.outputs.config }}
+
+      - uses: actions/cache/save@v4
+        if: github.event_name != 'pull_request' && steps.deps-cache.outputs.cache-hit != 'true'
+        with:
+          path: ${{ github.workspace }}/.deps
+          key: ${{ steps.deps-cache.outputs.cache-primary-key }}
 
       - name: Package Plugin 📀
         uses: ./.github/actions/package-plugin
