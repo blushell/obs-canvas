@@ -1,5 +1,12 @@
 autoload -Uz is-at-least log_group log_info log_error log_status
 
+# Homebrew has no new prebuilt packages for Intel Macs and can spend hours compiling them. GitHub's
+# Intel image already has everything the build needs; only ccache, which is optional, is missing.
+if [[ ${CPUTYPE} == x86_64 ]] && (( ${+commands[cmake]} && ${+commands[jq]} && ${+commands[xcbeautify]} )) {
+  log_info 'Build tools already installed, skipping Homebrew.'
+  return 0
+}
+
 log_info 'Checking for Homebrew...'
 if (( ! ${+commands[brew]} )) {
   log_error 'No Homebrew command found. Please install Homebrew (https://brew.sh)'

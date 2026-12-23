@@ -90,6 +90,8 @@ jobs:
     name: Build for macOS 🍏
     # Intel: GitHub is short of arm64 Macs, and the build is universal on either.
     runs-on: macos-26-intel
+    # Normally takes under 10 minutes; doesn't count time spent waiting for a runner.
+    timeout-minutes: 30
     needs: check-event
     if: fromJSON(needs.check-event.outputs.macos)
     defaults:
@@ -128,15 +130,6 @@ jobs:
 
           print "pluginName=${product_name}" >> $GITHUB_OUTPUT
           print "pluginVersion=${product_version}" >> $GITHUB_OUTPUT
-
-      - uses: actions/cache/restore@v4
-        id: ccache-cache
-        with:
-          path: ${{ github.workspace }}/.ccache
-          key: ${{ runner.os }}-ccache-${{ needs.check-event.outputs.config }}-${{ github.sha }}
-          restore-keys: |
-            ${{ runner.os }}-ccache-${{ needs.check-event.outputs.config }}-
-            ${{ runner.os }}-ccache-
 
       - uses: actions/cache/restore@v4
         id: deps-cache
@@ -198,12 +191,6 @@ jobs:
         with:
           name: ${{ steps.setup.outputs.pluginName }}-${{ steps.setup.outputs.pluginVersion }}-macos-universal-${{ needs.check-event.outputs.commitHash }}-dSYMs
           path: ${{ github.workspace }}/release/${{ steps.setup.outputs.pluginName }}-${{ steps.setup.outputs.pluginVersion }}-macos-universal-dSYMs.*
-
-      - uses: actions/cache/save@v4
-        if: github.event_name != 'pull_request' && steps.ccache-cache.outputs.cache-hit != 'true'
-        with:
-          path: ${{ github.workspace }}/.ccache
-          key: ${{ runner.os }}-ccache-${{ needs.check-event.outputs.config }}-${{ github.sha }}
 
   ubuntu-build:
     name: Build for Ubuntu 🐧
